@@ -1,6 +1,6 @@
 {
-  "contracts": "bf667ae966440bac4e560115f271e1595d53a941",
-  "infra": "bad80da69b50f2ab61c33528033121e04e9cf3d7",
-  "loadgen": "564ece334a1ff35d368b1f9fd5a0b6a011cd80d1",
-  "streaming": "a2e4e3fa68c3b69cba8900cd0e0f3d67a2ccfd8c"
+  "contracts": "d36dbc29b2b1dbf95265eeeb018558ade155c0e2",
+  "infra": "5776bf983cbd1bb681985cb4595d45527555bcf8",
+  "loadgen": "3a94e3115019617318eaf52780a099cbae86bdb0",
+  "streaming": "f31d75c1faefe0a0e4ea5389d607c45482c46338"
 }

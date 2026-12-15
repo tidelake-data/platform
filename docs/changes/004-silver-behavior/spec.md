@@ -1,7 +1,7 @@
 ---
 id: 004
 title: 행동 이벤트 silver(중복 제거, 불량 격리, 순서 무관)
-status: 승인
+status: 구현 중
 repos: [contracts, loadgen, streaming, infra, platform]
 areas: [INGEST, BRONZE, SILVER, INFRA]
 created: 2026-12-15

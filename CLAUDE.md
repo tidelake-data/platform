@@ -10,8 +10,8 @@
 | 경로 | 내용 | 상태 |
 | --- | --- | --- |
 | `repos/contracts/` | Avro 스키마, 토픽 정의, 계약 검사 도구 | 있음 |
-| `repos/loadgen/` | 부하 생성기 (Python) | 예정 |
-| `repos/streaming/` | Flink 잡 (Java, Spring 없음) | 예정 |
+| `repos/loadgen/` | 부하 생성기 (Python) | 있음 |
+| `repos/streaming/` | Flink 잡 (Java, Spring 없음) | 있음 |
 | `repos/batch/` | Spark 잡, Airflow DAG (Python) | 예정 |
 | `repos/backend/` | 운영 API (Java, Spring Boot). MSA, 외부 접근은 `api-gateway`로만 | 예정 |
 | `repos/frontend/` | 운영 대시보드 (TypeScript) | 예정 |

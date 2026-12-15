@@ -3,21 +3,34 @@
 접속 정보는 infra의 scripts/up.sh가 쓴 파일을 셸에서 환경변수로 올려서 받는다.
 """
 
+import io
+import json
 import os
 import re
 import subprocess
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
+import fastavro
 import httpx
+from confluent_kafka import Consumer, TopicPartition
 from pyiceberg.catalog import load_catalog
 from pyiceberg.exceptions import NoSuchNamespaceError, NoSuchTableError
 from pyiceberg.io import load_file_io
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLE = "bronze.behavior_events"
+BRONZE = "bronze.behavior_events"
+SILVER = "silver.behavior_events"
+DLQ_TOPIC = "commerce.behavior.dlq.v1"
+DLQ_SCHEMA = ROOT / "repos/contracts/schemas/avro/commerce/behavior/QuarantinedRecord.avsc"
+# 레지스트리 전송 형식의 머리말: 표시 바이트 하나와 스키마 번호 4바이트.
+WIRE_HEADER_BYTES = 5
+# loadgen은 발생 시각의 폭이 4분을 넘는 계획을 보내지 않는다.
+# 파이프라인이 도착보다 5분 넘게 미래인 이벤트를 격리하기 때문이다.
+MAX_SPAN_MS = 200_000
 SUBJECT = "commerce.behavior.v1-value"
 REPORT = re.compile(r"^acked=(\d+) failed=(\d+)$", re.MULTILINE)
 
@@ -31,6 +44,42 @@ class LoadgenResult:
 
 
 @dataclass(frozen=True, slots=True)
+class Faults:
+    """loadgen이 일부러 섞을 결함의 비율과, 기대 결과를 남길 파일."""
+
+    expect_file: Path
+    duplicate: float = 0.0
+    out_of_order: float = 0.0
+    violation: float = 0.0
+    undecodable: float = 0.0
+
+    def arguments(self) -> list[str]:
+        return [
+            "--expect-file", str(self.expect_file),
+            "--duplicate-rate", str(self.duplicate),
+            "--out-of-order-rate", str(self.out_of_order),
+            "--violation-rate", str(self.violation),
+            "--undecodable-rate", str(self.undecodable),
+        ]  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class Quarantined:
+    """격리 토픽의 메시지 하나에서 비교에 쓰는 값."""
+
+    source: tuple[str, int, int]
+    reason: str
+    job: str
+
+
+@dataclass(frozen=True, slots=True)
+class DlqMark:
+    """격리 토픽에서 여기부터 읽는다는 표시(파티션별 오프셋). 이전 실행이 남긴 메시지를 건너뛴다."""
+
+    offsets: Mapping[int, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class Stack:
     env: Mapping[str, str]
 
@@ -39,15 +88,24 @@ class Stack:
         return cls(dict(os.environ))
 
     def loadgen(
-        self, count: int, seed: int, ids_file: Path | None = None, kafka_user: str = "loadgen"
+        self,
+        count: int,
+        seed: int,
+        ids_file: Path | None = None,
+        kafka_user: str = "loadgen",
+        faults: Faults | None = None,
     ) -> LoadgenResult:
         """loadgen 명령을 실행하고 출력의 결과 줄을 읽는다."""
         env = self.env
         password = env[f"KAFKA_{kafka_user.upper()}_PASSWORD"]
         command = ["uv", "run", "--quiet", "python", "-m", "tidelake_loadgen"]
         command += ["--count", str(count), "--seed", str(seed)]
+        # 건수가 커도 발생 시각의 폭이 한도 안에 들게 간격을 줄인다(기본은 10ms).
+        command += ["--mean-interval-ms", str(min(10, MAX_SPAN_MS // (2 * count)))]
         if ids_file is not None:
             command += ["--ids-file", str(ids_file)]
+        if faults is not None:
+            command += faults.arguments()
         done = subprocess.run(  # noqa: S603  # 테스트가 정한 고정 명령과 숫자 인자만 넘긴다
             command,
             cwd=ROOT / "repos" / "loadgen",
@@ -68,7 +126,13 @@ class Stack:
         return LoadgenResult(done.returncode, acked, failed, done.stdout + done.stderr)
 
     def bronze_event_ids(self) -> list[str]:
-        """bronze 테이블의 event_id 전부. 테이블이 아직 없으면 빈 목록이다."""
+        return self.event_ids(BRONZE)
+
+    def silver_event_ids(self) -> list[str]:
+        return self.event_ids(SILVER)
+
+    def event_ids(self, table_name: str) -> list[str]:
+        """테이블의 event_id 전부. 테이블이 아직 없으면 빈 목록이다."""
         env = self.env
         # 카탈로그와 S3가 로컬 CA의 인증서를 쓴다. HTTP 클라이언트들이 읽는 표준 환경변수로 알린다.
         os.environ["REQUESTS_CA_BUNDLE"] = env["LOCAL_CA_FILE"]
@@ -90,7 +154,7 @@ class Stack:
             **storage,
         )
         try:
-            table = catalog.load_table(TABLE)
+            table = catalog.load_table(table_name)
         except (NoSuchTableError, NoSuchNamespaceError):
             return []
         # 카탈로그는 클러스터 안의 S3 주소를 알려 준다. 호스트에서는 호스트용 주소로 읽는다.
@@ -99,14 +163,93 @@ class Stack:
         return [str(value) for value in ids]
 
     def wait_for_bronze(self, wanted: set[str], timeout_seconds: float) -> tuple[list[str], float]:
-        """wanted가 모두 bronze에 보일 때까지 기다린다. 읽은 목록과 걸린 시간을 돌려준다."""
+        return self.wait_for(BRONZE, wanted, timeout_seconds)
+
+    def wait_for(
+        self, table_name: str, wanted: set[str], timeout_seconds: float
+    ) -> tuple[list[str], float]:
+        """wanted가 모두 테이블에 보일 때까지 기다린다. 읽은 목록과 걸린 시간을 돌려준다."""
         started = time.monotonic()
         while True:
-            ids = self.bronze_event_ids()
+            ids = self.event_ids(table_name)
             elapsed = time.monotonic() - started
             if wanted <= set(ids) or elapsed >= timeout_seconds:
                 return ids, elapsed
             time.sleep(3)
+
+    def _dlq_consumer(self) -> Consumer:
+        env = self.env
+        return Consumer(
+            {
+                "bootstrap.servers": env["KAFKA_BOOTSTRAP_SERVERS"],
+                "security.protocol": "SASL_SSL",
+                "sasl.mechanism": "SCRAM-SHA-512",
+                "sasl.username": "e2e",
+                "sasl.password": env["KAFKA_E2E_PASSWORD"],
+                "ssl.ca.location": env["KAFKA_CA_FILE"],
+                # 파티션을 직접 지정해 읽는다. 그룹 이름은 권한이 있는 e2e- 로 시작해야 한다.
+                "group.id": "e2e-reader",
+                "enable.auto.commit": False,
+            }
+        )
+
+    def dlq_mark(self) -> DlqMark:
+        """지금 격리 토픽의 끝. 이 뒤에 들어온 것만 이번 실행의 격리다."""
+        consumer = self._dlq_consumer()
+        try:
+            partitions = consumer.list_topics(DLQ_TOPIC, timeout=15).topics[DLQ_TOPIC].partitions
+            return DlqMark(
+                {
+                    number: consumer.get_watermark_offsets(
+                        TopicPartition(DLQ_TOPIC, number), timeout=15
+                    )[1]
+                    for number in partitions
+                }
+            )
+        finally:
+            consumer.close()
+
+    def quarantined_since(
+        self, mark: DlqMark, wanted: int, timeout_seconds: float
+    ) -> list[Quarantined]:
+        """표시 뒤에 격리 토픽에 들어온 메시지.
+
+        고유한 것이 wanted건이 되거나 제한 시간이 되면 끝낸다. 격리 토픽은 적어도 한 번 전달이라
+        같은 격리가 겹쳐 올 수 있다. 원본 위치와 잡 이름이 같으면 하나로 센다.
+        """
+        schema = fastavro.parse_schema(json.loads(DLQ_SCHEMA.read_text(encoding="utf-8")))
+        consumer = self._dlq_consumer()
+        found: set[Quarantined] = set()
+        try:
+            consumer.assign(
+                [
+                    TopicPartition(DLQ_TOPIC, number, offset)
+                    for number, offset in mark.offsets.items()
+                ]
+            )
+            deadline = time.monotonic() + timeout_seconds
+            while len(found) < wanted and time.monotonic() < deadline:
+                message = consumer.poll(1.0)
+                value = None if message is None or message.error() else message.value()
+                if value is None:
+                    continue
+                record: Any = fastavro.schemaless_reader(
+                    io.BytesIO(value[WIRE_HEADER_BYTES:]), schema
+                )
+                found.add(
+                    Quarantined(
+                        source=(
+                            record["source_topic"],
+                            record["source_partition"],
+                            record["source_offset"],
+                        ),
+                        reason=record["reason"],
+                        job=record["job"],
+                    )
+                )
+        finally:
+            consumer.close()
+        return sorted(found, key=lambda item: item.source)
 
     def registry(self) -> httpx.Client:
         env = self.env

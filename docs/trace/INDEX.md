@@ -3,6 +3,7 @@
 
 | 영역 | 내용 | 요구사항 수 | 테스트 없는 요구사항 | 관련 레포 |
 | --- | --- | --- | --- | --- |
-| [BRONZE](BRONZE.md) | 원본 적재 | 5 | - | streaming, 메인 |
-| [INFRA](INFRA.md) | 플랫폼 기반 | 16 | - | infra |
-| [INGEST](INGEST.md) | 이벤트 수집 | 11 | - | contracts, infra, loadgen, 메인 |
+| [BRONZE](BRONZE.md) | 원본 적재 | 6 | - | streaming, 메인 |
+| [INFRA](INFRA.md) | 플랫폼 기반 | 17 | - | infra |
+| [INGEST](INGEST.md) | 이벤트 수집 | 16 | - | contracts, infra, loadgen, streaming, 메인 |
+| [SILVER](SILVER.md) | 정제 적재 | 8 | - | streaming, 메인 |
