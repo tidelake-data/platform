@@ -32,8 +32,27 @@ files = [
   "harness/repos/infra/gitleaks.toml => .gitleaks.toml",
 ]
 
+[repos.loadgen]
+url = "https://github.com/tidelake-data/loadgen.git"
+stacks = ["python"]
+coverage_min = 90
+files = [
+  "harness/repos/loadgen/checks.yml => .github/workflows/checks.yml",
+  "harness/repos/loadgen/lefthook.yml => lefthook.yml",
+]
+
+[repos.streaming]
+url = "https://github.com/tidelake-data/streaming.git"
+# 커버리지 하한(줄 85%, 분기 85%)은 buildSrc의 JaCoCo 설정에 있다. Python 방식의 하한 검사는 쓰지 않는다.
+stacks = ["java", "flink"]
+files = [
+  "harness/repos/streaming/checks.yml => .github/workflows/checks.yml",
+  "harness/repos/streaming/image.yml => .github/workflows/image.yml",
+  "harness/repos/streaming/lefthook.yml => lefthook.yml",
+]
+
 # 아직 만들지 않은 레포는 만들 때 추가한다:
-# loadgen ["python"], streaming ["java", "flink"], batch ["python", "spark"],
+# batch ["python", "spark"],
 # backend ["java", "spring"], frontend ["typescript"]
 
 # 메인 레포의 파일을 하위 레포에 복사한다. `원본 => 대상`이면 경로가 다르고, 아니면 같은 경로다.

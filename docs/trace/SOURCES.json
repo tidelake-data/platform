@@ -1,4 +1,6 @@
 {
-  "contracts": "6b602855bb4515107c8cd9ba704331c10a66a749",
-  "infra": "683b1556696a4aefc3e008cdacca4f0a110fb4da"
+  "contracts": "bf667ae966440bac4e560115f271e1595d53a941",
+  "infra": "bad80da69b50f2ab61c33528033121e04e9cf3d7",
+  "loadgen": "564ece334a1ff35d368b1f9fd5a0b6a011cd80d1",
+  "streaming": "a2e4e3fa68c3b69cba8900cd0e0f3d67a2ccfd8c"
 }

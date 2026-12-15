@@ -1,0 +1,47 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CONTRACTS_DIR: ${{ github.workspace }}/_contracts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 계약 레포 내려받기(고정한 커밋의 스키마로 빌드한다)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tidelake-data/contracts
+          path: _contracts
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          # 17은 테스트 실행용(잡이 도는 버전), 21은 Gradle과 컴파일러용. 마지막에 적은 것이 기본이다.
+          java-version: |
+            17
+            21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: 포맷, 정적 분석, 테스트, 커버리지 하한, 의존 방향
+        run: ./gradlew check --no-daemon
+      - name: 이미지 빌드(올리지는 않는다)
+        run: |
+          ./gradlew shadowJar --no-daemon
+          docker build --tag streaming:check .
+      - name: 하네스 배포 파일 검사
+        run: python3 .claude/harness/check.py

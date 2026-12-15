@@ -1,7 +1,7 @@
 ---
 id: 003
 title: 이벤트 한 줄 관통(loadgen → Kafka → Flink → Iceberg bronze)
-status: 초안
+status: 구현 중
 repos: [contracts, infra, loadgen, streaming, platform]   # 레포마다 docs/changes/003-event-walking-skeleton/tasks.md를 둔다
 areas: [INGEST, BRONZE, INFRA]
 created: 2026-12-15
