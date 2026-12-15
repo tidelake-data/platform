@@ -12,7 +12,7 @@
 | 1 | 메인 레포와 하네스, `contracts` 첫 이벤트 스키마 | 완료 |
 | 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS. Argo CD로 반영, TLS·인증 | 완료 |
 | 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 구현 중(끝에서 끝 검증 전) |
-| 4 | 이벤트 완성: silver·gold, ClickHouse, 이벤트 쪽 문제 목록 | 대기 |
+| 4 | 이벤트 완성: silver(변경 004) → gold·ClickHouse(005) → 견고성(006) | 004 구현 중. 클러스터 검증은 3단계와 같이 보류 |
 | 5 | CDC 한 줄 관통 | 대기 |
 | 6 | CDC 완성과 스트림 결합 | 대기 |
 | 7 | `batch`: 백필, 병합, 컴팩션, Airflow | 대기 |
