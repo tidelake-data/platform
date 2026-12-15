@@ -29,7 +29,7 @@ batch/
 ├── tests/
 │   ├── jobs/<job_name>/        # 로컬 SparkSession으로 transform 검증
 │   ├── dags/                   # DAG 적재·의존 관계 검증
-│   └── integration/            # MinIO·Iceberg 컨테이너가 필요한 테스트
+│   └── integration/            # 오브젝트 스토리지·Iceberg 컨테이너가 필요한 테스트
 └── conf/                       # Spark 설정 묶음(환경별 값은 infra에 둔다)
 ```
 

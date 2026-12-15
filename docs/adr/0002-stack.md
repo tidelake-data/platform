@@ -19,12 +19,12 @@ date: 2026-12-15
 | 수집 | Kafka, Avro, 스키마 레지스트리 | 재생이 가능해 재처리의 기반이 된다 |
 | CDC | Debezium, 원천은 PostgreSQL | 트랜잭션 로그를 읽어 원천 부하가 작고 삭제도 잡는다 |
 | 실시간 처리 | Flink, 순수 Java(Spring 없음) | 이벤트 시간, 상태, 체크포인트를 가장 완전하게 지원한다. Flink가 코드를 직렬화해 여러 노드로 보내므로 Spring 컨테이너와 섞지 않는다 |
-| 저장 | Iceberg, S3 호환 스토리지(로컬은 MinIO) | 저장과 연산이 분리되어 구조 변경 없이 커진다 |
+| 저장 | Iceberg, S3 호환 스토리지(로컬은 SeaweedFS. ADR-0006에서 MinIO를 바꿨다) | 저장과 연산이 분리되어 구조 변경 없이 커진다 |
 | 배치 | Spark(PySpark), Airflow | 백필, 병합, 컴팩션. 연산은 엔진 안에서 돌아 Python이어도 손실이 작다 |
 | 조회 | ClickHouse | 대량 집계를 초 단위로 응답한다 |
 | 메인 서버 | Spring Boot(Java) | 운영 API와 파이프라인 제어. `streaming`과 빌드 도구를 공유한다 |
 | 화면 | TypeScript | 운영 대시보드 |
-| 인프라 | Kubernetes(로컬 k3d), Helm, Terraform, Argo CD | 로컬과 클라우드에 같은 매니페스트를 쓴다 |
+| 인프라 | Kubernetes(로컬 kind. ADR-0006에서 k3d를 바꿨다), Helm, Terraform, Argo CD | 로컬과 클라우드에 같은 매니페스트를 쓴다 |
 | 관측성 | Prometheus, Grafana, OpenTelemetry | 처리량·지연·랙을 증거로 남긴다 |
 
 ## 검토한 대안

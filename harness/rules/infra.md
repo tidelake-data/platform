@@ -7,6 +7,8 @@ paths:
   - "argocd/**"
   - "connectors/**"
   - "scripts/**"
+  - "kind/**"
+  - "tests/**"
 ---
 
 # infra 규칙 (Helm, Terraform, Argo CD, Debezium)
@@ -17,12 +19,14 @@ paths:
 
 ```
 infra/
+├── kind/cluster.yaml           # 로컬 클러스터의 노드와 포트 매핑
+├── contracts.lock              # 고정한 contracts 버전과 커밋
 ├── charts/
 │   └── <component>/            # 직접 만든 서비스의 Helm 차트(streaming 잡, backend 등)
 ├── platform/
-│   └── <component>/            # 기성 시스템(Kafka, MinIO, ClickHouse 등): 공식 차트 버전과 기본 values
+│   └── <component>/            # 기성 시스템(Kafka, SeaweedFS, ClickHouse 등): 공식 차트 버전과 기본 values
 ├── environments/
-│   ├── local/                  # k3d. 환경마다 같은 파일 구성
+│   ├── local/                  # kind. 환경마다 같은 파일 구성
 │   │   ├── <component>.values.yaml
 │   │   └── images.yaml         # 서비스별 이미지 태그(커밋 SHA)
 │   ├── staging/
@@ -34,7 +38,10 @@ infra/
 ├── terraform/
 │   ├── modules/<module>/       # 재사용 단위(네트워크, 클러스터, 스토리지)
 │   └── envs/<environment>/     # 환경별 조립. 상태 저장소가 환경마다 다르다
-└── scripts/                    # 로컬 클러스터 기동·정리
+├── scripts/                    # 로컬 클러스터 기동·정리
+└── tests/
+    ├── static/                 # 렌더링한 매니페스트 검사(매 PR)
+    └── cluster/                # 실제 클러스터를 띄우는 검사(야간, 수동)
 ```
 
 ## 환경
@@ -47,7 +54,8 @@ infra/
 ## 적용 방식
 
 - 클러스터와 클라우드에 직접 적용하는 명령(`kubectl apply`, `helm upgrade`, `terraform apply`)은 사람도 에이전트도 손으로 실행하지 않는다. 클러스터는 Argo CD가, 클라우드 리소스는 CI가 반영한다.
-- 예외는 로컬 k3d뿐이고, `scripts/`의 스크립트로만 한다.
+- 로컬 kind도 Argo CD가 반영한다. 스크립트가 직접 하는 일은 클러스터 생성, Argo CD 설치, 루트 Application 적용, 로컬 Secret 생성뿐이다(ADR-0007).
+- 로컬에서 선언을 바꿔 보려면 브랜치에 커밋하고 push한다. Argo CD는 push된 커밋만 읽는다.
 - 변경 전에 무엇이 바뀌는지 확인한다(`helm template`과 diff, `terraform plan`). 결과를 PR에 붙인다.
 
 ## Helm
@@ -61,6 +69,8 @@ infra/
 ## 비밀값
 
 - 비밀값을 이 레포에 커밋하지 않는다. 값 파일에는 Secret의 이름과 키만 참조한다.
+- 모든 접속점은 TLS와 인증을 건다. 평문이나 인증 없는 접속을 여는 설정은 로컬에도 두지 않는다(ADR-0007).
+- 서비스마다 계정을 따로 두고 필요한 권한만 준다. 계정과 권한은 선언으로 관리한다.
 - 필요한 Secret의 이름·키 목록은 구성 요소별 README에 적는다. 값은 적지 않는다.
 - 상태 파일(`*.tfstate`)과 비밀 변수 파일(`*.secret.tfvars`)은 읽거나 커밋하지 않는다.
 
