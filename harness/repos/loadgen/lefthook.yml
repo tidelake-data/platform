@@ -1,0 +1,18 @@
+# 커밋 전 빠른 검사. 관문은 CI다.
+pre-commit:
+  parallel: true
+  commands:
+    ruff-format:
+      glob: "*.py"
+      run: ruff format --check {staged_files}
+    ruff-check:
+      glob: "*.py"
+      run: ruff check {staged_files}
+    imports:
+      glob: "*.py"
+      run: uv run lint-imports
+    actionlint:
+      glob: ".github/workflows/*.yml"
+      run: actionlint {staged_files}
+    harness:
+      run: python3 .claude/harness/check.py

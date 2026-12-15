@@ -1,0 +1,45 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CONTRACTS_DIR: ${{ github.workspace }}/_contracts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 계약 레포 내려받기(고정한 커밋의 스키마와 비교한다)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tidelake-data/contracts
+          path: _contracts
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - name: 포맷과 lint
+        run: |
+          uv run ruff format --check .
+          uv run ruff check .
+      - name: 타입 검사
+        run: uv run mypy
+      - name: 의존 방향 검사
+        run: uv run lint-imports
+      - name: 테스트(계약에서 생성한 타입이 최신인지 포함)
+        run: uv run pytest
+      - name: 하네스 배포 파일 검사
+        run: python3 .claude/harness/check.py

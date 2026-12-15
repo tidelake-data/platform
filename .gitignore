@@ -15,3 +15,6 @@ __pycache__/
 .mypy_cache/
 .coverage
 .DS_Store
+
+# 끝에서 끝 검증의 측정 결과(실행할 때마다 다시 만든다)
+/e2e/results/

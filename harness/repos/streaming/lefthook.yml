@@ -1,0 +1,12 @@
+# 커밋 전 빠른 검사. 관문은 CI다. 테스트는 느려서 여기서 돌리지 않는다.
+pre-commit:
+  parallel: true
+  commands:
+    format:
+      glob: "*.{java,kts}"
+      run: ./gradlew spotlessCheck --quiet
+    actionlint:
+      glob: ".github/workflows/*.yml"
+      run: actionlint {staged_files}
+    harness:
+      run: python3 .claude/harness/check.py
