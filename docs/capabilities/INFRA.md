@@ -1,0 +1,59 @@
+# INFRA: 플랫폼 기반
+
+Kafka, 스키마 레지스트리, 오브젝트 스토리지를 클러스터에 띄우고 지우는 방법과 그 접속 조건이다.
+지금은 로컬(kind) 환경만 있다. 결정의 이유는 ADR-0006, ADR-0007에 있다.
+
+- 관련 레포: `infra`
+- 추적 색인: [`docs/trace/INFRA.md`](../trace/INFRA.md)
+
+## 요구사항
+
+| ID | 요구사항 |
+| --- | --- |
+| INFRA-R1 | 명령 하나로 로컬 클러스터와 모든 구성 요소를 띄우고, 명령 하나로 모두 지운다. |
+| INFRA-R2 | 띄우는 명령은 모든 구성 요소가 준비되면 성공으로, 제한 시간 안에 준비되지 않으면 실패로 끝난다. |
+| INFRA-R3 | 띄우는 명령을 다시 실행해도 결과가 같다. |
+| INFRA-R4 | Kafka 토픽은 선언으로 관리하고, 그 이름은 고정한 `contracts` 버전의 토픽 정의와 일치한다. |
+| INFRA-R5 | 띄운 뒤 클러스터 밖에서 토픽에 메시지를 보내고 읽을 수 있다. |
+| INFRA-R6 | 스키마 레지스트리의 기본 호환성 수준은 `FULL`이고, `contracts`의 스키마를 등록하고 조회할 수 있다. |
+| INFRA-R7 | 오브젝트 스토리지에 S3 API로 버킷을 만들고 객체를 쓰고 읽을 수 있다. |
+| INFRA-R8 | 모든 컨테이너에 자원 요청과 상한이 있고, 로컬 환경의 메모리 상한 합은 6.5GiB 이하다. |
+| INFRA-R9 | 차트와 이미지는 버전(또는 다이제스트)으로 고정한다. |
+| INFRA-R10 | 구성 요소는 Argo CD가 git의 선언에서 반영한다. 스크립트가 직접 적용하는 것은 클러스터 생성, Argo CD 설치, 루트 Application, 로컬 Secret 생성뿐이다. |
+| INFRA-R11 | Kafka, 스키마 레지스트리, S3 API는 TLS 접속만 받는다. |
+| INFRA-R12 | Kafka, 스키마 레지스트리, S3 API는 인증된 접속만 받는다. |
+| INFRA-R13 | Kafka 사용자는 선언으로 관리하고, 자기에게 허용된 토픽과 동작만 할 수 있다. |
+| INFRA-R14 | 비밀값(비밀번호, 접근 키, 개인 키)은 git에 없다. 선언에는 Secret의 이름과 키만 적는다. |
+
+## 현재 동작
+
+- **띄우기와 지우기**: `repos/infra`에서 `./scripts/up.sh`, `./scripts/down.sh`. `up.sh`는 현재 커밋이 push되어 있어야 하고, 기본 900초 안에 준비되지 않으면 준비되지 않은 것을 출력하고 실패한다.
+- **반영 방식**: `up.sh`가 kind 클러스터와 Argo CD를 만들고 루트 Application을 적용한다. 나머지는 Argo CD가 GitHub의 그 커밋에서 순서대로 반영하고, 손으로 고친 값은 되돌린다.
+
+| 순서 | 구성 요소 | 버전 |
+| --- | --- | --- |
+| 직접 설치 | Argo CD | 차트 10.20.12 (v3.6.6) |
+| 1 | cert-manager | v1.21.3 |
+| 2 | 로컬 CA, 인증서, 네임스페이스 | |
+| 3 | Strimzi 오퍼레이터 | 1.4.0 |
+| 4 | Kafka(브로커 1대, KRaft), 토픽, 사용자 | Kafka 4.4.0 |
+| 5 | 스키마 레지스트리, SeaweedFS | 8.4.1, 차트 4.57.0 |
+
+- **접속점**(호스트 기준, 모두 TLS와 인증 필수)
+
+| 접속점 | 주소 | 인증 | 신뢰할 CA |
+| --- | --- | --- | --- |
+| Kafka | `localhost:9094` | SCRAM-SHA-512 | Strimzi 클러스터 CA |
+| 스키마 레지스트리 | `https://localhost:8081` | HTTP Basic | 로컬 CA(cert-manager) |
+| S3 API | `https://localhost:8333` | 접근 키와 비밀 키 | 로컬 CA(cert-manager) |
+
+- **Kafka 사용자**: `loadgen`은 `commerce.behavior.v1`에 쓰기만, `streaming`은 읽기만(컨슈머 그룹 `streaming-*`), `schema-registry`는 내부 토픽 `_schemas`만. 선언에 없는 토픽과 동작은 거부된다. 토픽 자동 생성은 꺼져 있다.
+- **토픽**: `commerce.behavior.v1`, 파티션 6개, 보존 1일. 이름은 `contracts.lock`이 가리키는 커밋과 같아야 한다.
+- **비밀값**: Kafka 비밀번호는 Strimzi가, 나머지는 `scripts/secrets.sh`가 클러스터 안에 임의 값으로 만든다. `up.sh`가 호스트용 접속 정보를 `.env.local`과 `.local/`에 쓴다(git 제외). 이름 목록은 `.env.example`에 있다.
+- **검사 시점**: 선언만으로 판정하는 것(R4, R8, R9, R14, R10의 일부)은 매 PR의 `checks`, 나머지는 실제 클러스터를 띄우는 `cluster` 워크플로(야간, 수동, 약 6분)가 본다.
+
+## 아직 없는 것
+
+- 스키마 레지스트리의 역할별 권한: 커뮤니티 판은 인증만 가린다. 계정은 `admin` 하나다.
+- SeaweedFS 내부 구성 요소 사이의 TLS, 외부 비밀 저장소, 스테이징·운영 환경: 스테이징을 만들 때 넣는다.
+- Kafka 다중 브로커, 관측성, 스키마 자동 등록: 3~4단계에서 넣는다.

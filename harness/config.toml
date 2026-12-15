@@ -21,9 +21,20 @@ files = [
   "harness/repos/contracts/lefthook.yml => lefthook.yml",
 ]
 
+[repos.infra]
+url = "https://github.com/tidelake-data/infra.git"
+# Python은 테스트에만 쓴다. 재는 대상 코드가 없어 커버리지 하한은 두지 않는다.
+stacks = ["infra", "pytest-tools"]
+files = [
+  "harness/repos/infra/checks.yml => .github/workflows/checks.yml",
+  "harness/repos/infra/cluster.yml => .github/workflows/cluster.yml",
+  "harness/repos/infra/lefthook.yml => lefthook.yml",
+  "harness/repos/infra/gitleaks.toml => .gitleaks.toml",
+]
+
 # 아직 만들지 않은 레포는 만들 때 추가한다:
 # loadgen ["python"], streaming ["java", "flink"], batch ["python", "spark"],
-# backend ["java", "spring"], frontend ["typescript"], infra ["infra"]
+# backend ["java", "spring"], frontend ["typescript"]
 
 # 메인 레포의 파일을 하위 레포에 복사한다. `원본 => 대상`이면 경로가 다르고, 아니면 같은 경로다.
 # 하위 레포에서 직접 고치지 않는다.
@@ -46,6 +57,8 @@ common = [
 # 스택별 구조 규칙은 해당 스택의 레포에만 배포한다. 원본을 메인의 .claude/rules 밖(harness/rules)에 두는 것은
 # 메인에서 하위 레포 파일을 다룰 때 메인의 규칙과 하위 레포의 복사본이 함께 실리지 않게 하기 위해서다.
 [sync.stacks]
+# 테스트만 Python으로 쓰는 레포용. lint 기준만 배포한다.
+pytest-tools = ["ruff.toml"]
 python = ["ruff.toml", "harness/rules/python.md => .claude/rules/python.md"]
 spark = ["harness/rules/batch.md => .claude/rules/batch.md"]
 java = ["harness/rules/java.md => .claude/rules/java.md"]

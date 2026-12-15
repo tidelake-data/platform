@@ -15,7 +15,7 @@
 | `repos/batch/` | Spark 잡, Airflow DAG (Python) | 예정 |
 | `repos/backend/` | 운영 API (Java, Spring Boot). MSA, 외부 접근은 `api-gateway`로만 | 예정 |
 | `repos/frontend/` | 운영 대시보드 (TypeScript) | 예정 |
-| `repos/infra/` | Helm, Terraform, Argo CD, Debezium 설정 | 예정 |
+| `repos/infra/` | Helm, Argo CD, 로컬 클러스터(Terraform, Debezium 설정은 예정) | 있음 |
 
 - git 명령은 바꾼 파일이 속한 레포 디렉터리에서 실행한다. 메인 레포에서 하위 레포 파일을 커밋하지 않는다.
 - 한 레포 안의 작업은 그 레포에서 Claude Code를 실행한다. 메인 레포 실행은 여러 레포에 걸친 작업에만 쓴다.

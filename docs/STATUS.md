@@ -5,12 +5,12 @@
 
 ## 지금 단계
 
-**1단계 완료. 2단계(`infra`: 로컬 kind, Argo CD, TLS·인증)는 spec과 설계 작성 완료, 사용자 승인 대기.**
+**2단계 완료. 다음은 3단계(이벤트 한 줄 관통)의 spec 작성.**
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | 1 | 메인 레포와 하네스, `contracts` 첫 이벤트 스키마 | 완료 |
-| 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS | spec 승인 대기 |
+| 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS. Argo CD로 반영, TLS·인증 | 완료 |
 | 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 대기 |
 | 4 | 이벤트 완성: silver·gold, ClickHouse, 이벤트 쪽 문제 목록 | 대기 |
 | 5 | CDC 한 줄 관통 | 대기 |
@@ -25,7 +25,8 @@
 | --- | --- | --- | --- |
 | `platform`(메인) | 하네스, 문서 | 있음 | 있음 |
 | `contracts` | 행동 이벤트 계약 0.1.0 | 있음 | 있음 |
-| `loadgen`, `streaming`, `batch`, `backend`, `frontend`, `infra` | 비어 있음 | 없음 | 없음 |
+| `infra` | 로컬 플랫폼(INFRA-R1~R14) | 있음(`checks`, 야간 `cluster`) | 있음 |
+| `loadgen`, `streaming`, `batch`, `backend`, `frontend` | 비어 있음 | 없음 | 없음 |
 
 새 레포는 첫 커밋의 CI가 통과한 직후에 `main` 보호(필수 검사 `checks`, PR 필수, 관리자 포함, 강제 push 금지)를 건다.
 
@@ -38,10 +39,10 @@
 - 언어별 CI 워크플로(Java, TypeScript 등)는 첫 해당 레포가 생길 때 `harness/repos/<레포>/`에 만든다.
 - `post-edit-format` hook은 Python만 다룬다. Java와 TypeScript는 해당 레포를 만들 때 추가한다.
 - 야간 워크플로는 하네스 점검만 있다. E2E와 벤치마크는 3단계 이후에 넣는다.
+- `infra`의 실제 클러스터 검사는 야간과 수동 실행이다(약 6분). 이 Mac에서는 아직 띄워 보지 않았다(GitHub 러너에서만 검증).
 - backend의 서비스 목록은 9단계 spec에서 정한다(`api-gateway`만 확정, ADR-0005).
 
 ## 다음 할 일
 
-1. 변경 002(`docs/changes/002-local-platform/`)의 spec과 설계를 사용자가 승인한다.
-2. `infra` 레포를 `harness/config.toml`과 `CLAUDE.md`의 레포 지도에 추가하고 하네스를 배포한다.
-3. `infra`에 tasks를 쓰고 정적 테스트부터 구현한다. 차트와 이미지 버전은 그때 릴리스 노트로 확인해 고정한다.
+1. 3단계 spec과 설계를 쓴다: `loadgen` → Kafka → Flink → Iceberg bronze 한 줄 관통. 메모리 예산(2단계가 약 6.2GiB 사용)과 스키마 등록 방식을 그 설계에서 정한다.
+2. 사용자가 승인하면 `loadgen`, `streaming` 레포를 하네스 설정에 추가하고 구현한다.

@@ -1,6 +1,6 @@
 ---
 spec: 002
-status: 초안
+status: 완료
 ---
 
 # 002 설계
@@ -27,10 +27,10 @@ kind 클러스터 "tidelake" (노드 1개)
 
 1. kind 클러스터 생성
 2. Argo CD 설치(버전 고정한 차트)
-3. 로컬 Secret 생성(아래 "비밀값")
-4. 루트 Application 적용
+3. 루트 Application 적용
+4. 로컬 Secret 생성(아래 "비밀값"). 네임스페이스를 Argo CD가 만들므로 그 뒤에 만든다
 
-나머지는 Argo CD가 `argocd/local/`의 Application 정의를 읽어 반영한다. 순서는 sync wave로 정한다.
+나머지는 Argo CD가 `argocd/local/`의 Application 정의를 읽어 반영한다(루트 Application은 `argocd/root/`). 순서는 sync wave로 정한다.
 
 | 순서 | 대상 |
 | --- | --- |
@@ -50,7 +50,7 @@ kind 클러스터 "tidelake" (노드 1개)
 | 접속점 | 암호화 | 인증 | 권한 |
 | --- | --- | --- | --- |
 | Kafka(내부·외부 리스너 모두) | TLS. 인증서는 Strimzi의 클러스터 CA가 발급 | SCRAM-SHA-512 | 사용자별 ACL(`KafkaUser`) |
-| 스키마 레지스트리 | HTTPS. 인증서는 cert-manager의 로컬 CA가 발급 | HTTP Basic | 읽기 전용·쓰기 역할 |
+| 스키마 레지스트리 | HTTPS. 인증서는 cert-manager의 로컬 CA가 발급 | HTTP Basic | 없음. 커뮤니티 판은 인증만 가리고 역할별 권한은 상용 플러그인이 필요하다. 계정은 `admin` 하나 |
 | S3 API | HTTPS. 인증서는 로컬 CA가 발급 | 접근 키와 비밀 키 | 신원별 허용 동작 |
 | 스키마 레지스트리 → Kafka | TLS | SCRAM(전용 사용자) | 자기 내부 토픽만 |
 
