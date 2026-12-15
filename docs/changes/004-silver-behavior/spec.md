@@ -2,8 +2,8 @@
 id: 004
 title: 행동 이벤트 silver(중복 제거, 불량 격리, 순서 무관)
 status: 승인
-repos: [contracts, loadgen, streaming, infra, platform]   # 레포마다 docs/changes/004-silver-behavior/tasks.md를 둔다
-areas: [INGEST, BRONZE, SILVER]
+repos: [contracts, loadgen, streaming, infra, platform]
+areas: [INGEST, BRONZE, SILVER, INFRA]
 created: 2026-12-15
 ---
 
@@ -13,7 +13,7 @@ created: 2026-12-15
 
 4단계(이벤트 완성)의 첫 변경이다. bronze는 온 것을 그대로 쌓으므로 중복과 불량이 섞여 있다.
 믿고 집계할 수 있는 테이블 `silver.behavior_events`를 만든다: `event_id`가 유일하고, 규칙을 지킨 이벤트만 있고, 도착 순서와 무관하게 결과가 같다.
-걸러 낸 것은 버리지 않고 사유와 함께 격리한다. 부하 생성기가 이 상황들을 일부러 만든다.
+걸러 낸 것은 사유와 함께 격리한다. 부하 생성기가 이 상황들을 일부러 만든다.
 
 4단계는 범위가 커서 셋으로 나눈다. 이 문서는 첫째다.
 
@@ -36,10 +36,11 @@ created: 2026-12-15
 | 추가 | SILVER-R1 | silver 잡은 `bronze.behavior_events`에 쌓이는 행을 이어 읽어, 규칙을 지킨 것을 Iceberg 테이블 `silver.behavior_events`에 적재한다. |
 | 추가 | SILVER-R2 | `silver.behavior_events`에서 `event_id`는 유일하다. 같은 `event_id`가 여러 번 오면 처음 온 것만 남는다. |
 | 추가 | SILVER-R3 | 같은 이벤트 집합은 도착 순서가 달라도 silver에 같은 `event_id` 집합을 만든다. |
-| 추가 | SILVER-R4 | 중복 판정 기간을 넘겨 늦게 온 이벤트는 silver에 넣지 않고 사유 `LATE`로 격리한다. |
+| 추가 | SILVER-R4 | 발생한 뒤 중복 판정 기간을 넘겨 도착한 이벤트는 silver에 넣지 않고 사유 `LATE`로 격리한다. |
 | 추가 | SILVER-R5 | 규칙을 어긴 이벤트는 silver에 넣지 않고 어긴 규칙의 사유 코드로 격리한다. |
-| 추가 | SILVER-R6 | 중복 판정에 쓰는 상태는 판정 기간이 지나면 지워진다. |
+| 추가 | SILVER-R6 | 중복 판정에 쓰는 상태는 도착 시각 기준 워터마크가 그 이벤트의 판정 기간 끝을 지나면 지워진다. |
 | 추가 | SILVER-R7 | 잡이 체크포인트에서 다시 시작해도 silver에 빠지거나 겹친 `event_id`가 없다. |
+| 추가 | INFRA-R18 | `commerce.behavior.v1`의 Kafka 기록 시각은 브로커가 받은 시각이다(생산자가 정하지 못한다). |
 | 추가 | SILVER-R8 | 결함을 섞어 보낸 N건에 대해, silver의 `event_id` 집합과 사유별 격리 건수가 `loadgen`이 남긴 기대 결과와 같다. |
 
 ## 규칙과 수치
@@ -52,10 +53,10 @@ created: 2026-12-15
 | `MISSING_PRODUCT` | `event_type`이 `CLICK`, `ADD_TO_CART`, `REMOVE_FROM_CART`인데 `product_id`가 없다 |
 | `INVALID_QUANTITY` | `event_type`이 `ADD_TO_CART`, `REMOVE_FROM_CART`인데 `quantity`가 없거나 1보다 작다 |
 | `FUTURE_TIMESTAMP` | `occurred_at`이 Kafka 기록 시각보다 5분 넘게 미래다 |
-| `LATE` | `occurred_at`이 워터마크보다 중복 판정 기간(1시간) 넘게 과거다 |
+| `LATE` | Kafka 기록 시각이 `occurred_at`보다 중복 판정 기간(1시간) 넘게 뒤다 |
 
 - 여러 규칙을 어기면 위 표의 순서에서 먼저 나오는 사유 하나를 쓴다.
-- 판정에 처리 시각을 쓰지 않는다. 같은 입력을 다시 처리하면 같은 결과가 나와야 한다.
+- 판정에 처리 시각을 쓰지 않는다. 격리 여부는 그 이벤트의 값(`occurred_at`, bronze에 남은 Kafka 기록 시각)만으로 정해져, bronze를 다시 읽어도 결과가 같다.
 - 수치(5분, 1시간, 워터마크의 순서 어긋남 허용 1분)는 잡의 설정이고 위 값이 기본이다.
 
 ## 수용 기준
@@ -67,8 +68,9 @@ created: 2026-12-15
 - SILVER-R1, R5: bronze에 들어간 유효한 예시는 silver에 같은 필드 값으로 들어간다. 규칙별 위반 예시는 silver에 없고 격리 출력에 해당 사유로 하나씩 있다.
 - SILVER-R2: 같은 `event_id`를 세 번(사이에 다른 이벤트를 섞어) 넣으면 silver에 한 행이다.
 - SILVER-R3: 같은 100건을 발생 순서대로, 역순으로, 섞어서 넣은 세 실행의 silver `event_id` 집합이 같다(모두 판정 기간 안).
-- SILVER-R4: 워터마크가 12:00일 때 `occurred_at`이 10:59인 이벤트는 격리(`LATE`), 11:01인 이벤트는 silver에 들어간다.
-- SILVER-R6: 이벤트를 넣고 워터마크를 판정 기간 뒤로 보내면 그 키의 상태가 없다(연산자 테스트 하네스로 확인).
+- SILVER-R4: Kafka 기록 시각이 12:00인 이벤트는 `occurred_at`이 10:59면 격리(`LATE`), 11:00이나 11:01이면 silver에 들어간다.
+- INFRA-R18: 토픽 선언에 `message.timestamp.type: LogAppendTime`이 있다(정적 테스트).
+- SILVER-R6: 이벤트를 넣고 워터마크를 `occurred_at` + 판정 기간 + 순서 어긋남 허용 뒤로 보내면 그 키의 상태가 없다(연산자 테스트 하네스).
 - SILVER-R7: 미니 클러스터에서 체크포인트 뒤 실패를 일으켜 다시 시작한 실행의 silver `event_id` 집합이 실패 없는 실행과 같고 겹친 행이 없다.
 - SILVER-R8: 실제 클러스터에서 10,000건(중복 5%, 순서 뒤바뀜 10%, 규칙 위반 2%, 해독 불가 0.1%)을 보내면 제한 시간 안에 silver와 격리 토픽이 기대 결과와 같아진다.
 
@@ -83,3 +85,4 @@ created: 2026-12-15
 
 없음. 사용자가 2026-12-15에 확정했다: 4단계를 셋으로 나눈다, silver는 bronze 테이블에서 읽는다, 판정 기간을 넘긴 이벤트는 `LATE`로 격리한다.
 규칙과 수치, 미래 시각의 처리(격리하고 7단계에서 보정)는 권장안대로 두었다.
+같은 날 실측 뒤 사용자 승인으로 고쳤다: `LATE`는 도착 시각과 발생 시각의 차이로 판정한다(INFRA-R18 추가). 근거는 설계의 "실측 결과".
