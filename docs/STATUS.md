@@ -5,13 +5,13 @@
 
 ## 지금 단계
 
-**2단계 완료. 다음은 3단계(이벤트 한 줄 관통)의 spec 작성.**
+**2단계 완료. 3단계(이벤트 한 줄 관통)는 spec과 설계 작성 완료, 사용자 승인 대기.**
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | 1 | 메인 레포와 하네스, `contracts` 첫 이벤트 스키마 | 완료 |
 | 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS. Argo CD로 반영, TLS·인증 | 완료 |
-| 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 대기 |
+| 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | spec 승인 대기 |
 | 4 | 이벤트 완성: silver·gold, ClickHouse, 이벤트 쪽 문제 목록 | 대기 |
 | 5 | CDC 한 줄 관통 | 대기 |
 | 6 | CDC 완성과 스트림 결합 | 대기 |
@@ -44,5 +44,6 @@
 
 ## 다음 할 일
 
-1. 3단계 spec과 설계를 쓴다: `loadgen` → Kafka → Flink → Iceberg bronze 한 줄 관통. 메모리 예산(2단계가 약 6.2GiB 사용)과 스키마 등록 방식을 그 설계에서 정한다.
-2. 사용자가 승인하면 `loadgen`, `streaming` 레포를 하네스 설정에 추가하고 구현한다.
+1. 변경 003(`docs/changes/003-event-walking-skeleton/`)의 spec과 설계를 사용자가 승인한다.
+2. 설계의 "구현 전에 실측으로 확인할 것"을 `infra`에서 먼저 확인한다. 안 되는 것이 있으면 설계를 고친다.
+3. 순서대로 구현한다: `contracts`(등록 도구) → `infra`(기반) → `loadgen`, `streaming` → `infra`(잡 배포) → 메인 `e2e/`.
