@@ -5,12 +5,12 @@
 
 ## 지금 단계
 
-**1단계 완료. 다음은 2단계(`infra`: 로컬 k3d).**
+**1단계 완료. 2단계(`infra`: 로컬 kind)는 spec과 설계 작성 완료, 사용자 승인 대기.**
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | 1 | 메인 레포와 하네스, `contracts` 첫 이벤트 스키마 | 완료 |
-| 2 | `infra`: 로컬 k3d에 Kafka, 스키마 레지스트리, MinIO | 대기 |
+| 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS | spec 승인 대기 |
 | 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 대기 |
 | 4 | 이벤트 완성: silver·gold, ClickHouse, 이벤트 쪽 문제 목록 | 대기 |
 | 5 | CDC 한 줄 관통 | 대기 |
@@ -42,5 +42,6 @@
 
 ## 다음 할 일
 
-1. 2단계 spec 작성: `infra` 레포와 로컬 k3d 구성(Kafka, 스키마 레지스트리, MinIO).
+1. 변경 002(`docs/changes/002-local-platform/`)의 spec과 설계를 사용자가 승인한다.
 2. `infra` 레포를 `harness/config.toml`과 `CLAUDE.md`의 레포 지도에 추가하고 하네스를 배포한다.
+3. `infra`에 tasks를 쓰고 정적 테스트부터 구현한다. 차트와 이미지 버전은 그때 릴리스 노트로 확인해 고정한다.
