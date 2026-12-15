@@ -1,0 +1,17 @@
+[project]
+name = "etl-project-harness"
+version = "0.0.0"
+description = "메인 레포의 하네스 스크립트와 그 테스트"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-cov>=5", "mypy>=1.11", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", ".claude/hooks/tests"]
+addopts = "--cov=scripts --cov-branch --cov-report=term-missing --cov-fail-under=85"
+
+[tool.mypy]
+strict = true
+files = ["scripts", ".claude/harness", ".claude/hooks/post-edit-format.py"]

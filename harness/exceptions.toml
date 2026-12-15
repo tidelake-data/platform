@@ -1,0 +1,13 @@
+# 절차층 예외 목록. 바닥층(lint, 타입, 단위 테스트, 계약 호환성, 비밀값 차단)은 예외를 둘 수 없다.
+# 만료일이 지난 항목이 있으면 `scripts/harness.py exceptions`가 실패한다.
+# 끝난 예외는 지우지 않고 closed 날짜를 적어 남긴다.
+#
+# [[exception]]
+# id = "EX-001"
+# scope = "streaming: 성능 튜닝 기간의 spec 선행"   # 어느 레포의 어떤 절차인지
+# reason = "왜 줄이는지"
+# keeps = "유지되는 검사"
+# debt = "기간이 끝나면 정리할 것"
+# opened = 2027-01-10
+# expires = 2027-01-24
+# closed = 2027-01-22        # 끝났을 때만 적는다

@@ -1,0 +1,97 @@
+# 하네스 설정. scripts/harness.py가 읽는다.
+#
+# 이 폴더(harness/)에 하네스의 원본이 모여 있다.
+#   config.toml      이 파일. 하위 레포 목록, 배포할 파일, 문서 크기 상한
+#   exceptions.toml  절차층 예외 목록(만료일 포함)
+#   rules/           코드 구조 규칙의 원본. 하위 레포의 .claude/rules/로 배포된다
+#   repos/<레포>/    레포 고유의 CI 워크플로와 git hook 원본
+
+# 하위 레포를 모아 두는 디렉터리(메인 레포의 .gitignore에 들어 있다).
+repos_dir = "repos"
+
+# 하위 레포 목록. repos_dir 아래 디렉터리 이름이 키다. url이 비어 있으면 아직 원격이 없는 레포다.
+# stacks는 그 레포에 배포할 스택별 설정 묶음([sync.stacks])을 고른다.
+[repos.contracts]
+url = "https://github.com/tidelake-data/contracts.git"
+stacks = ["python"]
+coverage_min = 90   # 레포가 스스로 낮출 수 없다. 올릴 때는 여기와 레포 설정을 함께 고친다
+# 레포 고유의 CI 워크플로와 git hook도 원본을 여기 두고 잠근다(레포에서 검사 단계를 지우면 드러난다).
+files = [
+  "harness/repos/contracts/checks.yml => .github/workflows/checks.yml",
+  "harness/repos/contracts/lefthook.yml => lefthook.yml",
+]
+
+# 아직 만들지 않은 레포는 만들 때 추가한다:
+# loadgen ["python"], streaming ["java", "flink"], batch ["python", "spark"],
+# backend ["java", "spring"], frontend ["typescript"], infra ["infra"]
+
+# 메인 레포의 파일을 하위 레포에 복사한다. `원본 => 대상`이면 경로가 다르고, 아니면 같은 경로다.
+# 하위 레포에서 직접 고치지 않는다.
+[sync]
+common = [
+  ".claude/settings.json",
+  ".claude/hooks/guard-secrets.py",
+  ".claude/hooks/post-edit-format.py",
+  ".claude/hooks/tests/test_guard_secrets.py",
+  ".claude/hooks/tests/test_post_edit_format.py",
+  ".claude/hooks/tests/test_guard_fail_closed.py",
+  ".claude/harness/check.py",
+  "harness/rules/code-structure.md => .claude/rules/code-structure.md",
+  "harness/rules/testing.md => .claude/rules/testing.md",
+  ".editorconfig",
+  ".github/pull_request_template.md",
+  "CONSTRAINTS.md",
+]
+
+# 스택별 구조 규칙은 해당 스택의 레포에만 배포한다. 원본을 메인의 .claude/rules 밖(harness/rules)에 두는 것은
+# 메인에서 하위 레포 파일을 다룰 때 메인의 규칙과 하위 레포의 복사본이 함께 실리지 않게 하기 위해서다.
+[sync.stacks]
+python = ["ruff.toml", "harness/rules/python.md => .claude/rules/python.md"]
+spark = ["harness/rules/batch.md => .claude/rules/batch.md"]
+java = ["harness/rules/java.md => .claude/rules/java.md"]
+flink = ["harness/rules/flink.md => .claude/rules/flink.md"]
+spring = ["harness/rules/spring.md => .claude/rules/spring.md", "harness/rules/msa.md => .claude/rules/msa.md"]
+typescript = ["harness/rules/typescript.md => .claude/rules/typescript.md"]
+infra = ["harness/rules/infra.md => .claude/rules/infra.md"]
+
+# 문서 크기 상한. 항상 실리는 컨텍스트와 추적 비용을 묶어 두기 위한 것이다.
+# archive 아래는 검사하지 않는다.
+[[limits]]
+glob = "CLAUDE.md"
+max_lines = 80
+
+[[limits]]
+glob = "docs/STATUS.md"
+max_lines = 50
+
+[[limits]]
+glob = "docs/ROADMAP.md"
+max_bytes = 6000
+
+[[limits]]
+glob = "docs/capabilities/*.md"
+max_bytes = 8000
+
+[[limits]]
+glob = "docs/changes/*/spec.md"
+max_bytes = 8000
+
+[[limits]]
+glob = ".claude/rules/*.md"
+max_bytes = 6000
+
+[[limits]]
+glob = "harness/rules/*.md"
+max_bytes = 6000
+
+# 영역 하나의 추적 색인이 이보다 커지면 영역을 나눈다.
+[[limits]]
+glob = "docs/trace/*.md"
+max_bytes = 12000
+
+# 추적 색인이 훑는 대상. 요구사항 ID가 적힌 파일을 테스트와 구현으로 나눈다.
+[trace]
+exclude_dirs = ["docs", ".git", ".venv", "node_modules", "build", "target", ".claude"]
+exclude_suffixes = [".md", ".lock"]
+# 요구사항 ID 예시를 담은 하네스 자체 테스트는 세지 않는다.
+exclude_paths = ["tests/test_harness.py"]

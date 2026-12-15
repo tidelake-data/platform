@@ -1,0 +1,26 @@
+name: nightly
+
+# 하위 레포의 최신 커밋 기준으로 하네스가 어긋나지 않았는지 본다.
+# PR 검사(checks.yml)는 기록된 커밋으로 돌기 때문에, 그 사이에 생긴 어긋남은 여기서 드러난다.
+on:
+  schedule:
+    - cron: "0 18 * * *" # 매일 03:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - name: 하위 레포를 최신 커밋으로 내려받기
+        run: uv run python scripts/harness.py bootstrap --require-all --clone-only
+      - name: 하네스 검사(배포 일치, 문서 크기, 예외 만료, 추적 색인, 요구사항 커버리지)
+        run: uv run python scripts/harness.py check
