@@ -21,7 +21,7 @@
 | 단계 | 내용 | 끝났다고 보는 기준 |
 | --- | --- | --- |
 | 1 | 메인 레포와 하네스, 첫 이벤트 스키마 | 두 레포의 CI가 통과한다 |
-| 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS | 스크립트 하나로 띄우고 내린다 |
+| 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS. Argo CD로 반영하고 TLS·인증을 건다 | 명령 하나로 띄우고 내린다. 평문·무인증 접속이 거부된다 |
 | 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 보낸 건수와 쌓인 건수가 같다. 첫 처리량을 잰다 |
 | 4 | 이벤트 완성: silver·gold 변환, ClickHouse 적재 | 아래 이벤트 쪽 문제가 테스트로 검증된다 |
 | 5 | CDC 한 줄 관통: PostgreSQL → Debezium → Kafka → Flink → silver | 원천 테이블과 silver가 일치한다 |

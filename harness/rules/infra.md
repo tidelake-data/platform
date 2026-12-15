@@ -54,7 +54,8 @@ infra/
 ## 적용 방식
 
 - 클러스터와 클라우드에 직접 적용하는 명령(`kubectl apply`, `helm upgrade`, `terraform apply`)은 사람도 에이전트도 손으로 실행하지 않는다. 클러스터는 Argo CD가, 클라우드 리소스는 CI가 반영한다.
-- 예외는 로컬 kind뿐이고, `scripts/`의 스크립트로만 한다.
+- 로컬 kind도 Argo CD가 반영한다. 스크립트가 직접 하는 일은 클러스터 생성, Argo CD 설치, 루트 Application 적용, 로컬 Secret 생성뿐이다(ADR-0007).
+- 로컬에서 선언을 바꿔 보려면 브랜치에 커밋하고 push한다. Argo CD는 push된 커밋만 읽는다.
 - 변경 전에 무엇이 바뀌는지 확인한다(`helm template`과 diff, `terraform plan`). 결과를 PR에 붙인다.
 
 ## Helm
@@ -68,6 +69,8 @@ infra/
 ## 비밀값
 
 - 비밀값을 이 레포에 커밋하지 않는다. 값 파일에는 Secret의 이름과 키만 참조한다.
+- 모든 접속점은 TLS와 인증을 건다. 평문이나 인증 없는 접속을 여는 설정은 로컬에도 두지 않는다(ADR-0007).
+- 서비스마다 계정을 따로 두고 필요한 권한만 준다. 계정과 권한은 선언으로 관리한다.
 - 필요한 Secret의 이름·키 목록은 구성 요소별 README에 적는다. 값은 적지 않는다.
 - 상태 파일(`*.tfstate`)과 비밀 변수 파일(`*.secret.tfvars`)은 읽거나 커밋하지 않는다.
 
