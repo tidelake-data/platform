@@ -20,6 +20,7 @@ paths:
 - 원본을 고치면 `python3 scripts/harness.py sync`를 돌리고, 바뀐 하위 레포마다 따로 커밋한다.
 - 하위 레포는 `.harness.lock`(파일별 sha256)과 `.claude/harness/check.py`로 배포 파일이 레포 안에서 고쳐지지 않았는지 스스로 검사한다.
 - 하위 레포는 `repos/` 아래에 둔다. 새 하위 레포는 `harness/config.toml`의 `[repos]`와 `CLAUDE.md`의 레포 지도에 추가한 뒤 `sync`한다.
+- 새 레포는 첫 커밋의 CI가 통과한 직후에 `main` 보호(필수 검사 `checks`, PR 필수, 관리자 포함, 강제 push 금지)를 건다.
 
 ## 하위 레포와 묶인 검사
 
