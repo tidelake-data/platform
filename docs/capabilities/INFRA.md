@@ -26,6 +26,7 @@ Kafka, 스키마 레지스트리, 오브젝트 스토리지, Iceberg 카탈로�
 | INFRA-R14 | 비밀값(비밀번호, 접근 키, 개인 키)은 git에 없다. 선언에는 Secret의 이름과 키만 적는다. |
 | INFRA-R15 | Flink 오퍼레이터와 Iceberg REST 카탈로그는 Argo CD가 반영하고, 카탈로그는 TLS와 인증된 접속만 받는다. |
 | INFRA-R17 | S3 접근 키는 서비스마다 따로 두고, 자기에게 허용된 버킷과 동작만 할 수 있다. |
+| INFRA-R18 | `commerce.behavior.v1`의 Kafka 기록 시각은 브로커가 받은 시각이다(생산자가 정하지 못한다). |
 
 ## 현재 동작
 
@@ -55,11 +56,11 @@ Kafka, 스키마 레지스트리, 오브젝트 스토리지, Iceberg 카탈로�
 
 클러스터 안의 접속점(Kafka 내부 리스너 포함)은 모두 로컬 CA가 발급한 인증서를 쓴다. 클러스터 안의 클라이언트는 CA 하나만 신뢰하면 된다.
 
-- **Kafka 사용자**: `loadgen`은 `commerce.behavior.v1`에 쓰기만, `streaming`은 읽기만(컨슈머 그룹 `streaming-*`), `schema-registry`는 내부 토픽 `_schemas`만. 선언에 없는 토픽과 동작은 거부된다. 토픽 자동 생성은 꺼져 있다.
+- **Kafka 사용자**: `loadgen`은 `commerce.behavior.v1`에 쓰기만, `streaming`은 읽기만(컨슈머 그룹 `streaming-*`)에 격리 토픽 쓰기, `e2e`는 격리 토픽 읽기만(그룹 `e2e-*`), `schema-registry`는 내부 토픽 `_schemas`만. 선언에 없는 토픽과 동작은 거부된다. 토픽 자동 생성은 꺼져 있다.
 - **스키마 레지스트리 계정**: `admin`, `contracts`(등록), `loadgen`, `streaming`. 커뮤니티 판은 인증만 가려서 권한은 모두 같다.
 - **S3 접근 키와 버킷**: 버킷은 `lakehouse`(테이블), `flink-state`(체크포인트). `polaris`는 `lakehouse`만, `streaming`은 두 버킷, `e2e`는 `lakehouse` 읽기만, `admin`은 전부. 선언은 `platform/seaweedfs/identities.json`이다.
 - **카탈로그 계정**: `streaming`은 카탈로그 `lakehouse`의 내용 관리, `e2e`는 읽기만. 카탈로그의 저장소는 TLS 접속만 받는 PostgreSQL이다.
-- **토픽**: `commerce.behavior.v1`, 파티션 6개, 보존 1일. 이름은 `contracts.lock`이 가리키는 커밋과 같아야 한다.
+- **토픽**: `commerce.behavior.v1`(파티션 6개, 보존 1일, 기록 시각은 브로커가 찍는 `LogAppendTime`)과 격리 토픽 `commerce.behavior.dlq.v1`(파티션 3개, 보존 7일). 이름은 `contracts.lock`이 가리키는 커밋과 같아야 한다.
 - **비밀값**: Kafka 비밀번호는 Strimzi가, 나머지(레지스트리 계정, S3 키, 카탈로그 자격 증명과 토큰 서명 키)는 `scripts/secrets.sh`가 클러스터 안에 임의 값으로 만든다. `up.sh`가 호스트용 접속 정보를 `.env.local`과 `.local/`에 쓴다(git 제외). 이름 목록은 `.env.example`에 있다.
 - **검사 시점**: 선언만으로 판정하는 것(R4, R8, R9, R14, R10·R17의 일부)은 매 PR의 `checks`, 나머지는 실제 클러스터를 띄우는 `cluster` 워크플로(야간, 수동, 약 6분)가 본다.
 

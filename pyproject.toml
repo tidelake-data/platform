@@ -8,7 +8,12 @@ dependencies = []
 [dependency-groups]
 dev = ["pytest>=8", "pytest-cov>=5", "mypy>=1.11", "ruff>=0.6"]
 # 끝에서 끝 검증(e2e/)이 호스트에서 카탈로그와 오브젝트 스토리지를 읽을 때 쓴다.
-e2e = ["pyiceberg[s3fs,pyarrow]>=0.9", "httpx>=0.27"]
+e2e = [
+    "pyiceberg[s3fs,pyarrow]>=0.9",
+    "httpx>=0.27",
+    "confluent-kafka>=2.6",
+    "fastavro>=1.9",
+]
 
 [tool.uv]
 # e2e의 타입 검사가 CI에서도 같은 의존성으로 돌게 기본으로 설치한다.
@@ -25,5 +30,5 @@ strict = true
 files = ["scripts", ".claude/harness", ".claude/hooks/post-edit-format.py", "e2e"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "pyiceberg.*"]
+module = ["pyarrow.*", "pyiceberg.*", "confluent_kafka.*", "fastavro.*"]
 ignore_missing_imports = true

@@ -21,10 +21,18 @@ Kafka에서 읽어 쌓는 쪽은 [`BRONZE.md`](BRONZE.md)에 있다.
 | INGEST-R9 | `loadgen`은 지정한 건수의 행동 이벤트를 `commerce.behavior.v1`에 `user_id`를 키로 보내고, 브로커가 확인한 건수와 실패한 건수를 출력한다. |
 | INGEST-R10 | `loadgen`은 전달에 실패한 이벤트가 하나라도 있으면 0이 아닌 종료 코드로 끝난다. |
 | INGEST-R11 | `loadgen`이 만드는 이벤트 열은 시드, 건수, 기준 시각이 같으면 같다. |
+| INGEST-R12 | 격리 토픽(DLQ) `commerce.behavior.dlq.v1`의 메시지는 원본의 토픽, 파티션, 오프셋, 사유 코드, 격리한 잡의 이름을 가진다. 해독할 수 없는 메시지는 키와 값의 바이트도 가진다. |
+| INGEST-R13 | `loadgen`은 지정한 비율만큼 이미 보낸 이벤트를 같은 `event_id`로 다시 보낸다. |
+| INGEST-R14 | `loadgen`은 지정한 비율만큼 이벤트를 발생 순서와 다르게 보낸다. |
+| INGEST-R15 | `loadgen`은 지정한 비율만큼 규칙을 어긴 이벤트와 해독할 수 없는 메시지를 보낸다. |
+| INGEST-R16 | `loadgen`은 결함을 섞어 보낸 뒤 기대 결과(silver에 있어야 할 `event_id`와 사유별 격리 건수)를 파일로 남긴다. 시드와 비율이 같으면 이 파일도 같다. |
 
 ## 현재 동작
 
-- **토픽**: `commerce.behavior.v1` 하나에 모든 행동 이벤트가 실린다. 추가만 되고 수정·삭제는 없다.
+- **토픽**: `commerce.behavior.v1` 하나에 모든 행동 이벤트가 실린다. 추가만 되고 수정·삭제는 없다. 기록 시각은 브로커가 받은 시각이다(INFRA-R18).
+- **격리 토픽**: `commerce.behavior.dlq.v1`. 처리에서 걸러 낸 메시지가 사유와 함께 실린다. 키는 없고 보존은 7일이다.
+  스키마는 `QuarantinedRecord`(원본의 토픽·파티션·오프셋·기록 시각, 사유 코드 `reason`, 설명 `detail`, 잡 이름 `job`, 해독 불가일 때만 원본 키·값의 바이트)다.
+  사유 코드는 문자열이다(enum에 값을 더하면 옛 소비자가 읽지 못한다). 쓰는 쪽은 `streaming`뿐이고 적어도 한 번 전달이라, 읽는 쪽은 원본 위치와 잡 이름으로 겹친 것을 가린다.
 - **스키마**: `repos/contracts/schemas/avro/commerce/behavior/UserBehaviorEvent.avsc`
 
 | 필드 | 타입 | 필수 | 쓰임 |
@@ -47,12 +55,16 @@ Kafka에서 읽어 쌓는 쪽은 [`BRONZE.md`](BRONZE.md)에 있다.
 - **생산자**: `repos/loadgen`에서 `uv run python -m tidelake_loadgen --count <건수> [--seed <시드>] [--base-time-ms <시각>] [--ids-file <파일>]`.
   출력은 한 줄(`acked=<건수> failed=<건수>`)이다. 실패가 있거나 등록된 스키마가 없으면 종료 코드가 1이다.
   스키마 자동 등록은 꺼져 있다. `--ids-file`은 보낸 `event_id`를 한 줄에 하나씩 남긴다(끝에서 끝 검증용).
+- **결함 주입**: `--duplicate-rate`, `--out-of-order-rate`, `--violation-rate`, `--undecodable-rate`(0 이상 1 미만)로 중복, 순서 뒤바뀜, 규칙 위반, 해독 불가 메시지를 섞는다.
+  건수는 `--count`에 비율을 곱해 반올림한다. 중복은 그만큼 더 보내고, 규칙 위반과 해독 불가는 그만큼을 바꿔 보낸다. 규칙 위반은 사유 넷에 고르게 나눈다.
+  `--expect-file`은 파이프라인이 만들어야 할 결과를 JSON으로 남긴다(`sent`, `silver_event_ids`, `quarantined`, `duplicates`). 비율을 맞출 수 없으면 보내지 않고 실패한다.
+- **발생 시각의 범위**: 기준 시각(기본은 보내는 때)에서 앞으로 늘어난다. 폭이 4분을 넘는 계획은 보내지 않는다(silver가 5분 넘게 미래인 이벤트를 격리한다). 건수가 크면 `--mean-interval-ms`를 줄인다.
 - **이벤트 타입**: `loadgen`의 타입은 `contracts.lock`의 커밋에서 생성한다(`tools/generate_types.py`). 손으로 고치지 않는다.
 
 ## 계약이 보장하지 않는 것
 
-아래는 스키마로 표현할 수 없어 소비자가 검증해야 한다. `streaming`을 만들 때 요구사항으로 추가한다.
+아래는 스키마로 표현할 수 없어 소비자가 검증한다. silver 잡이 한다([`SILVER.md`](SILVER.md)).
 
-- `event_id`가 실제로 고유한지(중복 제거는 소비자의 일이다)
+- `event_id`가 실제로 고유한지
 - `CLICK`·`ADD_TO_CART`·`REMOVE_FROM_CART`에 `product_id`가 있는지, 수량이 양수인지
 - `occurred_at`이 미래이거나 지나치게 과거인지
