@@ -1,6 +1,6 @@
 # 진행 상태
 
-마지막 갱신: 2026-12-15. 이 파일은 덮어쓴다(50줄 이내). 결정의 이유는 `docs/adr/`에 둔다.
+마지막 갱신: 2026-12-17. 이 파일은 덮어쓴다(50줄 이내). 결정의 이유는 `docs/adr/`에 둔다.
 목표와 단계별 완료 기준, 다룰 문제는 `docs/ROADMAP.md`에 있다.
 
 ## 지금 단계
@@ -12,7 +12,7 @@
 | 1 | 메인 레포와 하네스, `contracts` 첫 이벤트 스키마 | 완료 |
 | 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS. Argo CD로 반영, TLS·인증 | 완료 |
 | 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 구현 중(끝에서 끝 검증 전) |
-| 4 | 이벤트 완성: silver(변경 004) → gold·ClickHouse(005) → 견고성(006) | 004 코드 완료(잡 배포와 SILVER-R8은 3단계와 같이 보류). 다음은 005 |
+| 4 | 이벤트 완성: silver(변경 004) → gold·ClickHouse(005) → 견고성(006) | 004 코드 완료(잡 배포와 SILVER-R8은 3단계와 같이 보류). 005는 spec·설계 승인, 구현 전 |
 | 5 | CDC 한 줄 관통 | 대기 |
 | 6 | CDC 완성과 스트림 결합 | 대기 |
 | 7 | `batch`: 백필, 병합, 컴팩션, Airflow | 대기 |
@@ -47,4 +47,4 @@
 2. `infra`의 브랜치 `feat/003-streaming-job`(잡 배포 선언, INFRA-R16)에 `KAFKA_DLQ_TOPIC`과 silver 잡의 배포(메모리 예산은 004 설계 참고)를 더해 `cluster` 워크플로로 검증하고 머지한다.
 3. 메인 `e2e/`를 실제 클러스터에서 돌린다(BRONZE-R4·R5, INGEST-R8~R10, SILVER-R8). 첫 처리량을 기록한다.
 4. 마무리: INFRA-R16을 현재 동작 문서에 넣고, 설계 문서에 구현 중 달라진 점을 반영하고, 변경 003과 004를 `archive/`로 옮기고, 각 레포의 tasks를 지운다.
-5. Harbor와 무관하게 할 수 있는 것: 변경 005(gold 집계, ClickHouse)의 spec.
+5. Harbor와 무관하게 할 수 있는 것: 변경 005(gold, ClickHouse, ADR-0009)의 구현. 각 레포의 tasks 순서는 `contracts` → `loadgen`·`streaming` → `infra`(T1~T3) → 메인 `e2e/`와 `GOLD.md`.
