@@ -172,6 +172,9 @@ def spark_session(env: Mapping[str, str], workdir: Path) -> "SparkSession":
         f"{prefix}.credential": credential,
         f"{prefix}.scope": "PRINCIPAL_ROLE:ALL",
         f"{prefix}.io-impl": "org.apache.iceberg.aws.s3.S3FileIO",
+        # 잡이 커밋할 때마다 새 스냅숏을 읽어야 한다. 카탈로그의 테이블 캐시를 켜 두면 한 세션이
+        # 처음 읽은 스냅숏을 계속 돌려줘, 기다려도 값이 바뀌지 않는다.
+        f"{prefix}.cache-enabled": "false",
         # 카탈로그는 클러스터 안의 S3 주소를 알려 준다. 호스트에서는 호스트용 주소로 읽는다.
         f"{prefix}.s3.endpoint": env["S3_ENDPOINT"],
         f"{prefix}.s3.access-key-id": env["S3_E2E_ACCESS_KEY"],
