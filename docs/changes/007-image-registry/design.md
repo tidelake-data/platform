@@ -89,7 +89,27 @@ infra의 up.sh(새 클러스터): 고정한 커밋의 이미지가 없으면 같
 | Harbor(core, registry, jobservice, portal, nginx, redis)와 DB | 약 2.3Gi |
 | 합 | 약 22.4Gi |
 
-임시 한도는 24GiB다. Docker의 메모리는 23.4GiB 그대로 둔다. 전부 띄우고 끝에서 끝 검증을 돌리는 동안 컨테이너별 최대 사용량을 재서 이 표 옆에 적고, 상한을 낮춘 뒤 한도를 그 합으로 고친다.
+구현 중의 임시 한도는 24GiB였다. Docker의 메모리는 23.4GiB 그대로 둔다.
+
+**실측 결과**: 전부 띄우고 메인 `e2e/`(11만 건, 약 4분)를 돌린 뒤 kubelet의 `container_memory_max_usage_bytes`로 쟀다. 상한 합은 23.25GiB, 최대 사용량 합은 13.03GiB였다. 최대 사용량이 상한의 절반 아래인 곳을 낮추고(낮춘 뒤에도 최대 사용량의 1.3배 이상), 상한을 다 쓴 곳을 올렸다. 한도는 21GiB로 고쳤다.
+
+| 컨테이너 | 최대 사용량 | 상한 전 → 후 |
+| --- | --- | --- |
+| Kafka 브로커(힙 1g) | 554Mi | 2Gi → 1536Mi |
+| ClickHouse | 1046Mi | 2Gi → 1536Mi |
+| bronze TaskManager | 1166Mi | 2Gi → 1536Mi |
+| Polaris | 353Mi | 1Gi → 768Mi |
+| Harbor core | 88Mi | 512Mi → 256Mi |
+| Harbor DB | 110Mi | 512Mi → 256Mi |
+| Harbor jobservice | 25Mi | 256Mi → 128Mi |
+| Harbor Redis | 10Mi | 256Mi → 64Mi |
+| CloudNativePG 오퍼레이터 | 39Mi | 256Mi → 128Mi |
+| ClickHouse 오퍼레이터 | 28Mi | 256Mi → 128Mi |
+| Argo CD 서버 | 61Mi | 256Mi → 128Mi |
+| SeaweedFS master | 35Mi | 256Mi → 128Mi |
+| Argo CD 컨트롤러 | 512Mi(상한 도달, 재시작 1회) | 512Mi → 768Mi |
+
+낮춘 뒤 새 클러스터에서 e2e 7건이 통과했고 재시작한 컨테이너가 없었다. 떠 있는 컨테이너의 상한 합은 20.77GiB(kube-system 포함), 최대 사용량 합은 12.35GiB다. 그대로 둔 것은 잡의 JobManager와 silver·gold의 TaskManager(상한의 56~86%), 지표가 페이지 캐시를 포함해 상한에 닿아 보이는 Harbor registry와 SeaweedFS volume·s3다. Argo CD 컨트롤러는 올린 뒤에도 최대 657Mi(85%)를 썼다. Application이 늘면 다시 잰다.
 
 ## 검토한 대안
 
