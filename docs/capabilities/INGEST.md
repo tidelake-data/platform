@@ -57,13 +57,14 @@ Kafka에서 읽어 쌓는 쪽은 [`BRONZE.md`](BRONZE.md)에 있다.
   `contracts.lock`의 커밋으로 실행하고, `up.sh`가 끝에 한 번 부른다.
 - **생산자**: `repos/loadgen`에서 `uv run python -m tidelake_loadgen --count <건수> [--seed <시드>] [--base-time-ms <시각>] [--ids-file <파일>]`.
   출력은 한 줄(`acked=<건수> failed=<건수>`)이다. 실패가 있거나 등록된 스키마가 없으면 종료 코드가 1이다.
-  스키마 자동 등록은 꺼져 있다. `--ids-file`은 보낸 `event_id`를 한 줄에 하나씩 남긴다(끝에서 끝 검증용).
+  스키마 자동 등록은 꺼져 있다. `--ids-file`은 보낸 `event_id`를 한 줄에 하나씩 남긴다.
 - **결함 주입**: `--duplicate-rate`, `--out-of-order-rate`, `--violation-rate`, `--undecodable-rate`(0 이상 1 미만)로 중복, 순서 뒤바뀜, 규칙 위반, 해독 불가 메시지를 섞는다.
   건수는 `--count`에 비율을 곱해 반올림한다. 중복은 그만큼 더 보내고, 규칙 위반과 해독 불가는 그만큼을 바꿔 보낸다. 규칙 위반은 사유 넷에 고르게 나눈다.
   `--expect-file`은 파이프라인이 만들어야 할 결과를 JSON으로 남긴다(`sent`, `silver_event_ids`, `quarantined`, `duplicates`, `gold`). 비율을 맞출 수 없으면 보내지 않고 실패한다.
 - **쏠림과 늦은 이벤트**: `--skew-rate`는 그 비율의 이벤트의 `product_id`를 상품 하나로 바꾼다. `--late-rate`는 그 비율의 이벤트의 발생 시각을 기준 시각보다 10분에서 30분 과거로 바꾼다.
 - **gold 기대 값**: 기대 결과의 `gold`는 silver에 있어야 할 이벤트를 gold 세 테이블의 규칙으로 집계한 키별 행이다([`GOLD.md`](GOLD.md)). 시각은 UTC 밀리초다.
 - **발생 시각의 범위**: 기준 시각(기본은 보내는 때)에서 앞으로 늘어난다. 폭이 4분을 넘는 계획은 보내지 않는다(silver가 5분 넘게 미래인 이벤트를 격리한다). 건수가 크면 `--mean-interval-ms`를 줄인다.
+- **세션 번호**: `session-<시드>-<사용자>-<순번>`.
 - **이벤트 타입**: `loadgen`의 타입은 `contracts.lock`의 커밋에서 생성한다(`tools/generate_types.py`). 손으로 고치지 않는다.
 
 ## 계약이 보장하지 않는 것
