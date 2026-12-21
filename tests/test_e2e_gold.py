@@ -1,5 +1,8 @@
 """e2e가 gold 값을 비교할 때 쓰는 순수 로직(e2e/gold.py)의 검증. 스택 없이 돈다."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from e2e.gold import GoldTable, by_key, gold_tables, merged
@@ -22,20 +25,34 @@ def session(count: int, first: int, last: int, click: int | None) -> dict[str, i
     }
 
 
-def test_gold_tables_come_from_the_contract() -> None:
-    tables = {table.name: table for table in gold_tables()}
-
-    assert set(tables) == {
-        "gold.behavior_counts_1m",
-        "gold.product_activity_1m",
-        "gold.session_funnel",
+def test_gold_tables_come_from_the_contract(tmp_path: Path) -> None:
+    time = {"type": "long", "logicalType": "timestamp-millis"}
+    schema = {
+        "type": "record",
+        "name": "Visit",
+        "fields": [
+            {"name": "visit_id", "type": "string"},
+            {"name": "event_count", "type": "long"},
+            {"name": "first_event_at", "type": time},
+            {"name": "first_click_at", "type": ["null", time], "default": None},
+        ],
     }
-    counts = tables["gold.behavior_counts_1m"]
-    assert counts.key == ("window_start", "event_type", "platform")
-    assert counts.columns == ("window_start", "event_type", "platform", "event_count")
-    assert counts.times == {"window_start"}
-    # null일 수 있는 시각도 시각 컬럼으로 읽는다.
-    assert "first_click_at" in tables["gold.session_funnel"].times
+    (tmp_path / "Visit.avsc").write_text(json.dumps(schema), encoding="utf-8")
+    (tmp_path / "tables.toml").write_text(
+        '[tables."gold.visits"]\nschema = "Visit.avsc"\nkey = ["visit_id"]\n', encoding="utf-8"
+    )
+
+    tables = gold_tables(tmp_path)
+
+    assert tables == (
+        GoldTable(
+            name="gold.visits",
+            key=("visit_id",),
+            columns=("visit_id", "event_count", "first_event_at", "first_click_at"),
+            # null일 수 있는 시각도 시각 컬럼으로 읽는다.
+            times=frozenset({"first_event_at", "first_click_at"}),
+        ),
+    )
 
 
 def test_merged_returns_the_added_row_when_nothing_was_there() -> None:

@@ -49,12 +49,12 @@ class GoldTable:
         return tuple(row[column] for column in self.key)
 
 
-def gold_tables() -> tuple[GoldTable, ...]:
+def gold_tables(contracts: Path = CONTRACTS) -> tuple[GoldTable, ...]:
     """계약의 테이블 정의와 스키마에서 테이블 이름, 키, 컬럼, 시각 컬럼을 읽는다."""
-    declared = tomllib.loads((CONTRACTS / "tables.toml").read_text(encoding="utf-8"))["tables"]
+    declared = tomllib.loads((contracts / "tables.toml").read_text(encoding="utf-8"))["tables"]
     tables = []
     for name, table in declared.items():
-        schema = json.loads((CONTRACTS / table["schema"]).read_text(encoding="utf-8"))
+        schema = json.loads((contracts / table["schema"]).read_text(encoding="utf-8"))
         fields = schema["fields"]
         tables.append(
             GoldTable(
