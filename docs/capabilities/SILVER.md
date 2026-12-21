@@ -18,6 +18,7 @@ bronze에 쌓인 이벤트 가운데 믿고 집계할 수 있는 것만 Iceberg 
 | SILVER-R6 | 중복 판정에 쓰는 상태는 도착 시각 기준 워터마크가 그 이벤트의 판정 기간 끝을 지나면 지워진다. |
 | SILVER-R7 | 잡이 체크포인트에서 다시 시작해도 silver에 빠지거나 겹친 `event_id`가 없다. |
 | SILVER-R8 | 결함을 섞어 보낸 N건에 대해, silver의 `event_id` 집합과 사유별 격리 건수가 `loadgen`이 남긴 기대 결과와 같다. |
+| SILVER-R9 | `silver.behavior_events`의 행은 bronze의 도착 시각 `kafka_timestamp`를 가진다. |
 
 ## 현재 동작
 
@@ -36,11 +37,11 @@ bronze에 쌓인 이벤트 가운데 믿고 집계할 수 있는 것만 Iceberg 
 - **판정은 이벤트의 값만 쓴다**: 처리 시각도 워터마크도 쓰지 않는다. bronze를 다시 읽어도 같은 이벤트는 같은 판정을 받는다.
 - **중복 판정**: 처음 본 `event_id`에 표시를 남기고 뒤에 온 같은 값은 버린다(격리하지 않고 지표로만 센다).
   표시는 도착 시각에서 만든 워터마크가 `occurred_at` + 1시간 + 1분을 지나면 지운다. 그 뒤에 오는 같은 이벤트는 `LATE`라서 silver에 들어가지 않는다.
-- **테이블**: `silver.behavior_events`. 컬럼은 계약의 필드 전부와 `kafka_partition`, `kafka_offset`(bronze의 원본 행을 찾는 값)이다. 파티션은 `occurred_at`의 일 단위다.
+- **테이블**: `silver.behavior_events`. 컬럼은 계약의 필드 전부와 `kafka_partition`, `kafka_offset`(bronze의 원본 행을 찾는 값), `kafka_timestamp`(bronze의 도착 시각. gold 잡이 워터마크를 만든다)다. 파티션은 `occurred_at`의 일 단위다.
 - **격리 레코드**: silver 잡이 보낸 것은 원본 바이트 없이 원본의 Kafka 위치만 가진다. 원본은 bronze의 그 행이다. 형식은 [`INGEST.md`](INGEST.md)의 INGEST-R12.
 - **지연**: silver에 보이기까지 bronze의 커밋(최대 10초), 새 스냅숏 확인(5초), silver의 커밋(최대 10초)이 더해진다.
 - **설정**: 기간과 주기는 환경변수로 바꾼다(`repos/streaming/.env.example`).
-- **검사 시점**: 규칙은 단위 테스트, 중복 판정 연산자는 테스트 하네스, 잡 전체와 복구는 미니 클러스터와 로컬 Iceberg 테이블로 매 PR에서 본다(R1~R7).
+- **검사 시점**: 규칙은 단위 테스트, 중복 판정 연산자는 테스트 하네스, 잡 전체와 복구는 미니 클러스터와 로컬 Iceberg 테이블로 매 PR에서 본다(R1~R7, R9).
   실제 클러스터의 R8은 메인의 `e2e/test_silver_pipeline.py`가 본다.
 
 ## 아직 없는 것
@@ -49,4 +50,3 @@ bronze에 쌓인 이벤트 가운데 믿고 집계할 수 있는 것만 Iceberg 
 - `LATE`와 `FUTURE_TIMESTAMP`를 보정해 silver에 다시 넣는 일: 7단계(`batch`). 그때까지 격리 토픽(보존 7일)과 bronze에만 있다.
 - 체크포인트 없이 처음부터 다시 시작한 경우의 복구(구간을 지우고 다시 적재): 7단계의 런북.
 - `event_type`이 `UNKNOWN`으로 읽히는 이벤트의 처리: 변경 006. 그때까지 silver에 그대로 들어간다.
-- gold 집계와 ClickHouse 적재: 변경 005.

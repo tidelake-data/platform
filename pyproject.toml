@@ -13,6 +13,8 @@ e2e = [
     "httpx>=0.27",
     "confluent-kafka>=2.6",
     "fastavro>=1.9",
+    # Iceberg gold(동등 삭제가 있는 테이블)를 읽는다. Iceberg의 Spark 런타임이 4.1용이라 그 판에 맞춘다.
+    "pyspark>=4.1,<4.2",
 ]
 
 [tool.uv]
@@ -21,6 +23,8 @@ default-groups = ["dev", "e2e"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", ".claude/hooks/tests"]
+# tests/가 e2e/의 순수 로직을 불러온다.
+pythonpath = ["."]
 # 띄워 둔 스택이 필요한 검증은 `-m e2e`로 따로 돌린다.
 addopts = "--cov=scripts --cov-branch --cov-report=term-missing --cov-fail-under=85 -m 'not e2e'"
 markers = ["e2e: infra의 로컬 스택이 떠 있어야 하는 끝에서 끝 검증"]
@@ -30,5 +34,5 @@ strict = true
 files = ["scripts", ".claude/harness", ".claude/hooks/post-edit-format.py", "e2e"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "pyiceberg.*", "confluent_kafka.*", "fastavro.*"]
+module = ["pyarrow.*", "pyiceberg.*", "confluent_kafka.*", "fastavro.*", "pyspark.*"]
 ignore_missing_imports = true

@@ -26,6 +26,9 @@ Kafka에서 읽어 쌓는 쪽은 [`BRONZE.md`](BRONZE.md)에 있다.
 | INGEST-R14 | `loadgen`은 지정한 비율만큼 이벤트를 발생 순서와 다르게 보낸다. |
 | INGEST-R15 | `loadgen`은 지정한 비율만큼 규칙을 어긴 이벤트와 해독할 수 없는 메시지를 보낸다. |
 | INGEST-R16 | `loadgen`은 결함을 섞어 보낸 뒤 기대 결과(silver에 있어야 할 `event_id`와 사유별 격리 건수)를 파일로 남긴다. 시드와 비율이 같으면 이 파일도 같다. |
+| INGEST-R17 | `loadgen`은 지정한 비율만큼 이벤트의 `product_id`를 상품 하나로 몰아 보낸다. |
+| INGEST-R18 | `loadgen`은 지정한 비율만큼 발생 시각이 과거이지만 silver의 판정 기간 안인 이벤트를 보낸다. |
+| INGEST-R19 | `loadgen`의 기대 결과 파일은 gold 세 테이블의 키별 기대 값을 가진다. 시드, 비율, 기준 시각이 같으면 이 값도 같다. |
 
 ## 현재 동작
 
@@ -57,7 +60,9 @@ Kafka에서 읽어 쌓는 쪽은 [`BRONZE.md`](BRONZE.md)에 있다.
   스키마 자동 등록은 꺼져 있다. `--ids-file`은 보낸 `event_id`를 한 줄에 하나씩 남긴다(끝에서 끝 검증용).
 - **결함 주입**: `--duplicate-rate`, `--out-of-order-rate`, `--violation-rate`, `--undecodable-rate`(0 이상 1 미만)로 중복, 순서 뒤바뀜, 규칙 위반, 해독 불가 메시지를 섞는다.
   건수는 `--count`에 비율을 곱해 반올림한다. 중복은 그만큼 더 보내고, 규칙 위반과 해독 불가는 그만큼을 바꿔 보낸다. 규칙 위반은 사유 넷에 고르게 나눈다.
-  `--expect-file`은 파이프라인이 만들어야 할 결과를 JSON으로 남긴다(`sent`, `silver_event_ids`, `quarantined`, `duplicates`). 비율을 맞출 수 없으면 보내지 않고 실패한다.
+  `--expect-file`은 파이프라인이 만들어야 할 결과를 JSON으로 남긴다(`sent`, `silver_event_ids`, `quarantined`, `duplicates`, `gold`). 비율을 맞출 수 없으면 보내지 않고 실패한다.
+- **쏠림과 늦은 이벤트**: `--skew-rate`는 그 비율의 이벤트의 `product_id`를 상품 하나로 바꾼다. `--late-rate`는 그 비율의 이벤트의 발생 시각을 기준 시각보다 10분에서 30분 과거로 바꾼다.
+- **gold 기대 값**: 기대 결과의 `gold`는 silver에 있어야 할 이벤트를 gold 세 테이블의 규칙으로 집계한 키별 행이다([`GOLD.md`](GOLD.md)). 시각은 UTC 밀리초다.
 - **발생 시각의 범위**: 기준 시각(기본은 보내는 때)에서 앞으로 늘어난다. 폭이 4분을 넘는 계획은 보내지 않는다(silver가 5분 넘게 미래인 이벤트를 격리한다). 건수가 크면 `--mean-interval-ms`를 줄인다.
 - **이벤트 타입**: `loadgen`의 타입은 `contracts.lock`의 커밋에서 생성한다(`tools/generate_types.py`). 손으로 고치지 않는다.
 

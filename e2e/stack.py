@@ -52,6 +52,8 @@ class Faults:
     out_of_order: float = 0.0
     violation: float = 0.0
     undecodable: float = 0.0
+    skew: float = 0.0
+    late: float = 0.0
 
     def arguments(self) -> list[str]:
         return [
@@ -60,6 +62,8 @@ class Faults:
             "--out-of-order-rate", str(self.out_of_order),
             "--violation-rate", str(self.violation),
             "--undecodable-rate", str(self.undecodable),
+            "--skew-rate", str(self.skew),
+            "--late-rate", str(self.late),
         ]  # fmt: skip
 
 
