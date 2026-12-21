@@ -9,7 +9,7 @@
 | INFRA-R4 | Kafka 토픽은 선언으로 관리하고, 그 이름은 고정한 `contracts` 버전의 토픽 정의와 일치한다. | `repos/infra/tests/static/test_declarations.py` | `repos/infra/platform/kafka/kafka.yaml`<br>`repos/infra/platform/kafka/topics.yaml` |
 | INFRA-R5 | 띄운 뒤 클러스터 밖에서 토픽에 메시지를 보내고 읽을 수 있다. | `repos/infra/tests/cluster/test_kafka.py` | 없음 |
 | INFRA-R6 | 스키마 레지스트리의 기본 호환성 수준은 `FULL`이고, `contracts`의 스키마를 등록하고 조회할 수 있다. | `repos/infra/tests/cluster/test_schema_registry.py` | 없음 |
-| INFRA-R7 | 오브젝트 스토리지에 S3 API로 버킷을 만들고 객체를 쓰고 읽을 수 있다. | `repos/infra/tests/cluster/test_object_storage.py` | 없음 |
+| INFRA-R7 | 오브젝트 스토리지에 S3 API로 버킷을 만들고 객체를 쓰고 읽을 수 있다. | `repos/infra/tests/cluster/test_object_storage.py`<br>`repos/infra/tests/static/test_declarations.py` | 없음 |
 | INFRA-R8 | 모든 컨테이너에 자원 요청과 상한이 있고, 로컬 환경의 메모리 상한 합은 한도(임시 24GiB) 이하다. | `repos/infra/tests/static/test_declarations.py` | `repos/infra/environments/local/argocd.values.yaml` |
 | INFRA-R9 | 차트와 이미지는 버전(또는 다이제스트)으로 고정한다. | `repos/infra/tests/static/test_declarations.py` | `repos/infra/argocd/local/templates/polaris.yaml`<br>`repos/infra/kind/cluster.yaml` |
 | INFRA-R10 | 구성 요소는 Argo CD가 git의 선언에서 반영한다. 스크립트가 직접 적용하는 것은 클러스터 생성, Argo CD 설치, 루트 Application, 로컬 Secret 생성뿐이다. | `repos/infra/tests/cluster/test_gitops.py`<br>`repos/infra/tests/static/test_declarations.py` | `repos/infra/argocd/local/templates/_helpers.tpl`<br>`repos/infra/platform/argocd/chart.toml`<br>`repos/infra/platform/registry/node.yaml`<br>`repos/infra/scripts/images.sh`<br>`repos/infra/scripts/up.sh` |

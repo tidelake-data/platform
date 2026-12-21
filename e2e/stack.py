@@ -155,6 +155,9 @@ class Stack:
             warehouse=env["CATALOG_WAREHOUSE"],
             credential=f"{env['CATALOG_E2E_CLIENT_ID']}:{env['CATALOG_E2E_CLIENT_SECRET']}",
             scope="PRINCIPAL_ROLE:ALL",
+            # 저장소에 STS가 없어 카탈로그가 키를 내주지 못한다. pyiceberg는 기본으로 키를 요청하고
+            # Polaris는 그 요청을 거절하므로, 요청 헤더를 비우고 자기 키(위의 storage)로 읽는다.
+            **{"header.X-Iceberg-Access-Delegation": ""},
             **storage,
         )
         try:
@@ -194,6 +197,8 @@ class Stack:
                 # 파티션을 직접 지정해 읽는다. 그룹 이름은 권한이 있는 e2e- 로 시작해야 한다.
                 "group.id": "e2e-reader",
                 "enable.auto.commit": False,
+                # kind의 호스트 포트는 IPv4에만 열린다. IPv6로 먼저 풀면 끝 위치 조회가 실패한다.
+                "broker.address.family": "v4",
             }
         )
 
