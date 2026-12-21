@@ -24,11 +24,11 @@ infra의 up.sh(새 클러스터): 고정한 커밋의 이미지가 없으면 같
 ## 주요 결정
 
 - **Harbor 배치**: 공식 차트 1.20.0(Harbor 2.16.0)을 Argo CD가 네임스페이스 `registry`에 반영한다. 순서는 스키마 레지스트리와 같은 5번이고 잡은 그 뒤 7번이다. 취약점 검사(Trivy)는 끈다.
-- **접속점**: NodePort로 내고 kind의 호스트 포트 8444에 잇는다. 인증서는 로컬 CA가 발급한다(cert-manager). 구성 요소 사이도 TLS를 켠다(차트의 `internalTLS`).
+- **접속점**: 호스트와 노드가 같은 주소 `localhost:8444`로 붙는다. Harbor가 토큰을 받을 주소로 자기 외부 주소를 알려 주므로 노드의 containerd도 그 주소로 가야 하고, NodePort(30000번대)로는 번호를 맞출 수 없다. 노드마다 뜨는 DaemonSet이 노드의 8444에서 Harbor의 HTTPS 포트로 TCP를 그대로 넘기고(TLS는 Harbor에서 끝난다), kind의 호스트 포트 8444도 그 포트에 잇는다. Harbor의 서비스는 클러스터 안에만 둔다. 인증서는 로컬 CA가 발급하고(cert-manager) 구성 요소 사이도 TLS를 켠다(차트의 `internalTLS`).
 - **차트에 박힌 비밀값을 쓰지 않는다**(INFRA-R14): 차트 기본값에 관리자 비밀번호, 암호화 키, 구성 요소 사이의 비밀값, 내장 DB 비밀번호가 적혀 있다. `secrets.sh`가 임의 값으로 Secret을 만들고 차트는 그 이름만 참조한다.
 - **DB는 CloudNativePG**: 차트의 내장 PostgreSQL은 비밀번호를 values에 적어야 한다. 카탈로그와 같은 방식으로 CloudNativePG의 클러스터(`registry-db`, TLS 접속만)를 따로 선언해 쓴다. Redis는 차트의 내장을 쓴다(인증이 없다. 클러스터 밖으로 내보내지 않는다).
 - **프로젝트와 계정은 초기 설정 Job이 만든다**(INFRA-R22): Harbor에는 선언용 리소스가 없다. 카탈로그 초기 설정과 같은 방식의 차트(`charts/registry-setup`)가 API로 비공개 프로젝트 `tidelake`, 올리는 로봇 계정(push와 pull), 받는 로봇 계정(pull만)을 만들고 `secrets.sh`가 만든 비밀값을 넣는다. 다시 실행해도 결과가 같다.
-- **노드가 저장소를 믿는 방법**: containerd의 저장소별 설정(`certs.d/localhost:8444/hosts.toml`)에 실제 주소(노드의 NodePort)와 로컬 CA를 적는다. 이 파일은 DaemonSet이 노드에 써 넣는다(Argo CD가 반영하므로 스크립트가 노드를 직접 고치지 않는다). 받는 계정은 잡의 네임스페이스에 `imagePullSecrets`로 준다.
+- **노드가 저장소를 믿는 방법**: containerd의 저장소별 설정(`certs.d/localhost:8444/hosts.toml`)에 로컬 CA를 적는다. 이 파일은 위의 DaemonSet이 노드에 써 넣는다(Argo CD가 반영하므로 스크립트가 노드를 직접 고치지 않는다). 받는 계정은 잡의 네임스페이스에 `imagePullSecrets`로 준다.
 - **올리는 쪽의 인증**: `up.sh`가 접속 정보를 쓸 때 이 Mac의 Docker에 올리는 계정으로 로그인해 둔다. 러너와 `up.sh`의 빌드가 그 로그인을 쓴다. 클러스터를 새로 만들면 계정의 비밀값이 바뀌므로 GitHub에 비밀값을 두지 않는다.
 - **새 클러스터의 이미지 채우기**(INFRA-R23): `infra`의 `scripts/images.sh`가 `images.yaml`이 고정한 커밋마다 저장소에 태그가 있는지 묻고, 없으면 옆 폴더의 `streaming`에서 그 커밋을 임시 작업 폴더로 꺼내 `shadowJar` → `docker build` → push한다. `up.sh`가 Harbor와 초기 설정이 준비된 뒤 부른다. 실패하면 어느 이미지인지 출력하고 끝낸다.
 - **러너의 워크플로**: `image`를 `runs-on: [self-hosted, tidelake-image]`로 바꾸고 `ghcr.io` 로그인과 다중 아키텍처 빌드를 뺀다(이 Mac의 아키텍처 하나). 저장소가 내려가 있으면 실패한다. 그 커밋은 다음 `up.sh`가 필요할 때 채운다.
@@ -44,7 +44,7 @@ infra의 up.sh(새 클러스터): 고정한 커밋의 이미지가 없으면 같
 
 | 레포 | 바뀌는 것 |
 | --- | --- |
-| `infra` | Harbor와 그 DB, 인증서, 초기 설정 차트, 노드 신뢰 설정 DaemonSet, `secrets.sh`·`up.sh`·`images.sh`, 호스트 포트 8444, 잡 셋의 배포 선언, 임시 한도 24GiB와 실측 뒤 상한 조정(INFRA-R8, R16, R21~R23) |
+| `infra` | Harbor와 그 DB, 인증서, 초기 설정 차트, 노드의 접속·신뢰 DaemonSet, `secrets.sh`·`up.sh`·`images.sh`, 호스트 포트 8444, 잡 셋의 배포 선언, 임시 한도 24GiB와 실측 뒤 상한 조정(INFRA-R8, R16, R21~R23) |
 | `streaming` | `image` 워크플로를 self-hosted 러너와 Harbor로 바꾼다. 러너 등록과 레포 설정 |
 | `platform` | `INFRA.md`, ADR-0010, 추적 색인, `STATUS.md`. `e2e/` 실행과 변경 003·004·005의 archive 이동 |
 
@@ -62,14 +62,14 @@ infra의 up.sh(새 클러스터): 고정한 커밋의 이미지가 없으면 같
 
 ## 구현 전에 실측으로 확인할 것
 
-문서로 확인하지 못했다. `infra`의 첫 작업에서 확인하고, 안 되면 구현을 멈추고 이 설계를 고친다.
+문서로 확인하지 못했다. `infra`의 첫 작업에서 확인하고, 안 되면 구현을 멈추고 이 설계를 고친다. 위 세 항목은 2026-12-21에 kind에서 확인했다(✓).
 
 | 항목 | 안 될 때의 대안 |
 | --- | --- |
-| kind v0.33.0의 containerd가 `certs.d`를 읽고, DaemonSet이 써 넣은 설정이 재시작 없이 적용되는지 | `kind/cluster.yaml`의 containerd 설정으로 켠다. 그래도 안 되면 `up.sh`가 노드에 써 넣는 것을 ADR-0007의 예외로 더한다 |
-| 이 Mac의 Docker가 `localhost:8444`(로컬 CA 인증서)에 올리는지 | Docker의 저장소별 CA 폴더에 로컬 CA를 넣는다 |
+| ✓ kind v0.33.0의 containerd가 `certs.d`를 읽고, DaemonSet이 써 넣은 설정이 재시작 없이 적용되는지 | `kind/cluster.yaml`의 containerd 설정으로 켠다. 그래도 안 되면 `up.sh`가 노드에 써 넣는 것을 ADR-0007의 예외로 더한다 |
+| ✓ 이 Mac의 Docker가 `localhost:8444`(로컬 CA 인증서)에 올리는지 | Docker의 저장소별 CA 폴더에 로컬 CA를 넣는다 |
 | Harbor의 로봇 계정에 정해 둔 비밀값을 API로 넣을 수 있는지 | Job이 발급받은 값을 Secret에 쓴다(Job에 그 Secret만 고치는 권한을 준다) |
-| 차트가 CloudNativePG의 TLS 전용 DB에 붙는지(`sslmode`) | 차트의 내장 DB를 쓰고 비밀번호는 Secret으로 넘길 방법을 다시 본다 |
+| ✓ 차트가 CloudNativePG의 TLS 전용 DB에 붙는지(`sslmode=verify-ca`) | 차트의 내장 DB를 쓰고 비밀번호는 Secret으로 넘길 방법을 다시 본다 |
 | 러너가 이 Mac에서 jar와 이미지를 빌드하는 데 걸리는 시간 | 10분을 넘으면 Gradle 캐시를 러너에 남긴다 |
 
 ## 자원 예산
