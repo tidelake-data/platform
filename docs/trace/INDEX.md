@@ -5,6 +5,6 @@
 | --- | --- | --- | --- | --- |
 | [BRONZE](BRONZE.md) | 원본 적재 | 6 | - | streaming, 메인 |
 | [GOLD](GOLD.md) | 지표 집계 | 13 | - | contracts, loadgen, streaming, 메인 |
-| [INFRA](INFRA.md) | 플랫폼 기반 | 20 | - | infra |
+| [INFRA](INFRA.md) | 플랫폼 기반 | 23 | - | infra |
 | [INGEST](INGEST.md) | 이벤트 수집 | 19 | - | contracts, infra, loadgen, streaming, 메인 |
 | [SILVER](SILVER.md) | 정제 적재 | 9 | - | streaming, 메인 |
