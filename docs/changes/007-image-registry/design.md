@@ -23,7 +23,7 @@ infra의 up.sh(새 클러스터): 고정한 커밋의 이미지가 없으면 같
 
 ## 주요 결정
 
-- **Harbor 배치**: 공식 차트 1.20.0(Harbor 2.16.0)을 Argo CD가 네임스페이스 `registry`에 반영한다. 순서는 스키마 레지스트리와 같은 5번이고 잡은 그 뒤 7번이다. 취약점 검사(Trivy)는 끈다.
+- **Harbor 배치**: 공식 차트 1.20.0(Harbor 2.16.0)을 Argo CD가 네임스페이스 `registry`에 반영한다. 순서는 스키마 레지스트리와 같은 5번이고 초기 설정이 6번, 잡은 그 뒤 7~9번이다. 취약점 검사(Trivy)는 끈다.
 - **접속점**: 호스트와 노드가 같은 주소 `localhost:8444`로 붙는다. Harbor가 토큰을 받을 주소로 자기 외부 주소를 알려 주므로 노드의 containerd도 그 주소로 가야 하고, NodePort(30000번대)로는 번호를 맞출 수 없다. 노드마다 뜨는 DaemonSet이 노드의 8444에서 Harbor의 HTTPS 포트로 TCP를 그대로 넘기고(TLS는 Harbor에서 끝난다), kind의 호스트 포트 8444도 그 포트에 잇는다. Harbor의 서비스는 클러스터 안에만 둔다. 인증서는 로컬 CA가 발급하고(cert-manager) 구성 요소 사이도 TLS를 켠다(차트의 `internalTLS`).
 - **차트에 박힌 비밀값을 쓰지 않는다**(INFRA-R14): 차트 기본값에 관리자 비밀번호, 암호화 키, 구성 요소 사이의 비밀값, 내장 DB 비밀번호가 적혀 있다. `secrets.sh`가 임의 값으로 Secret을 만들고 차트는 그 이름만 참조한다.
 - **DB는 CloudNativePG**: 차트의 내장 PostgreSQL은 비밀번호를 values에 적어야 한다. 카탈로그와 같은 방식으로 CloudNativePG의 클러스터(`registry-db`, TLS 접속만)를 따로 선언해 쓴다. Redis는 차트의 내장을 쓴다(인증이 없다. 클러스터 밖으로 내보내지 않는다).
@@ -34,6 +34,12 @@ infra의 up.sh(새 클러스터): 고정한 커밋의 이미지가 없으면 같
 - **러너의 워크플로**: `image`를 `runs-on: [self-hosted, tidelake-image]`로 바꾸고 `ghcr.io` 로그인과 다중 아키텍처 빌드를 뺀다(이 Mac의 아키텍처 하나). 저장소가 내려가 있으면 실패한다. 그 커밋은 다음 `up.sh`가 필요할 때 채운다.
 - **러너의 범위**(ADR-0010): `streaming` 레포에만 등록하고 전용 라벨을 준다. 레포 설정에서 외부 기여자의 PR 워크플로는 승인을 요구한다. 러너는 손으로 켜고 끄는 프로세스로 둔다(자동 시작 서비스로 등록하지 않는다).
 - **잡 셋의 배포**(INFRA-R16): 브랜치 `feat/003-streaming-job`의 차트 `charts/streaming-job`과 bronze 선언을 가져와 silver, gold를 더한다. 004 설계의 격리 토픽 설정과 카탈로그 계정의 `silver`·`gold` 권한, ClickHouse 접속(`clickhouse-streaming` Secret)을 넣는다.
+- **잡의 순서와 상태 판정**: 뒤 단계는 앞 단계의 테이블을 읽으므로 bronze(7), silver(8), gold(9)를 하나씩 반영한다. Argo CD에는 `FlinkDeployment`의 상태 판정이 없어 직접 넣었다(잡이 `RUNNING`이고 JobManager가 `READY`일 때 Healthy). 이 판정이 없으면 Argo CD가 잡이 뜨기 전에 다음 순서로 넘어간다.
+- **실패한 잡의 재시작**: 잡이 시작 단계에서 실패하면 `FlinkDeployment`가 실패 상태에 머문다. 오퍼레이터가 다시 띄우도록 `kubernetes.operator.job.restart.failed`를 켠다.
+- **카탈로그의 저장소 키**: STS가 없으면 Polaris는 테이블 메타데이터를 쓸 때 AWS SDK의 기본 순서로 키를 찾는다. 차트의 `storage.secret`이 넣는 값은 그 순서에 없어 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`로도 넣는다(잡이 테이블을 처음 만들 때 드러났다).
+- **걸린 반영 끝내기**: 루트 Application은 자식이 Healthy가 될 때까지 반영을 끝내지 않는다. 잡이 뜨지 못하는 커밋의 반영이 걸려 있으면 수정 커밋이 반영되지 않으므로, `up.sh`는 다른 커밋의 반영이 진행 중이면 끝내고 시작한다. `up.sh`는 현재 커밋이 반영된 상태만 준비 완료로 본다.
+- **스키마 등록 시점**: bronze 잡은 격리 토픽의 스키마가 등록되어 있어야 뜬다. `up.sh`는 스키마 레지스트리가 준비되면 바로 등록하고 그 뒤에 잡을 기다린다(전에는 전부 준비된 뒤에 등록했다).
+- **Flink 오퍼레이터의 메모리**: 잡 셋을 띄우자 웹훅(256Mi)과 오퍼레이터(512Mi)가 메모리 부족으로 죽어 512Mi와 1Gi로 올렸다.
 - **야간 `cluster` 워크플로**(GitHub 러너): 같은 `up.sh`가 돌므로 `streaming`을 옆에 내려받아 `images.sh`가 그 자리에서 빌드한다. 제한 시간을 넘기면 잡 검사를 self-hosted 쪽으로 옮기는 것을 그때 정한다.
 
 ## 계약 변경
