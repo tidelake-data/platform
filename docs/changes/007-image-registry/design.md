@@ -1,0 +1,104 @@
+---
+spec: 007
+status: 승인
+created: 2026-12-21
+---
+
+# 007 설계: 이미지 저장소와 스트리밍 잡 배포
+
+새 제품은 Harbor다. 선택의 이유는 ADR-0010에 있다.
+
+## 데이터 흐름
+
+```
+streaming main에 push ─▶ self-hosted 러너(이 Mac): jar 빌드 → 이미지 빌드 → push ─┐
+infra의 up.sh(새 클러스터): 고정한 커밋의 이미지가 없으면 같은 빌드 → push ───────┤
+                                                                                   ▼
+                              Harbor(클러스터 안, localhost:8444) 프로젝트 tidelake
+                                                                                   │ pull(받는 계정)
+                          kind 노드의 containerd ─▶ FlinkDeployment 셋(bronze, silver, gold)
+```
+
+이미지 이름은 호스트와 노드에서 같다: `localhost:8444/tidelake/streaming:<40자 커밋>`.
+
+## 주요 결정
+
+- **Harbor 배치**: 공식 차트 1.20.0(Harbor 2.16.0)을 Argo CD가 네임스페이스 `registry`에 반영한다. 순서는 스키마 레지스트리와 같은 5번이고 잡은 그 뒤 7번이다. 취약점 검사(Trivy)는 끈다.
+- **접속점**: NodePort로 내고 kind의 호스트 포트 8444에 잇는다. 인증서는 로컬 CA가 발급한다(cert-manager). 구성 요소 사이도 TLS를 켠다(차트의 `internalTLS`).
+- **차트에 박힌 비밀값을 쓰지 않는다**(INFRA-R14): 차트 기본값에 관리자 비밀번호, 암호화 키, 구성 요소 사이의 비밀값, 내장 DB 비밀번호가 적혀 있다. `secrets.sh`가 임의 값으로 Secret을 만들고 차트는 그 이름만 참조한다.
+- **DB는 CloudNativePG**: 차트의 내장 PostgreSQL은 비밀번호를 values에 적어야 한다. 카탈로그와 같은 방식으로 CloudNativePG의 클러스터(`registry-db`, TLS 접속만)를 따로 선언해 쓴다. Redis는 차트의 내장을 쓴다(인증이 없다. 클러스터 밖으로 내보내지 않는다).
+- **프로젝트와 계정은 초기 설정 Job이 만든다**(INFRA-R22): Harbor에는 선언용 리소스가 없다. 카탈로그 초기 설정과 같은 방식의 차트(`charts/registry-setup`)가 API로 비공개 프로젝트 `tidelake`, 올리는 로봇 계정(push와 pull), 받는 로봇 계정(pull만)을 만들고 `secrets.sh`가 만든 비밀값을 넣는다. 다시 실행해도 결과가 같다.
+- **노드가 저장소를 믿는 방법**: containerd의 저장소별 설정(`certs.d/localhost:8444/hosts.toml`)에 실제 주소(노드의 NodePort)와 로컬 CA를 적는다. 이 파일은 DaemonSet이 노드에 써 넣는다(Argo CD가 반영하므로 스크립트가 노드를 직접 고치지 않는다). 받는 계정은 잡의 네임스페이스에 `imagePullSecrets`로 준다.
+- **올리는 쪽의 인증**: `up.sh`가 접속 정보를 쓸 때 이 Mac의 Docker에 올리는 계정으로 로그인해 둔다. 러너와 `up.sh`의 빌드가 그 로그인을 쓴다. 클러스터를 새로 만들면 계정의 비밀값이 바뀌므로 GitHub에 비밀값을 두지 않는다.
+- **새 클러스터의 이미지 채우기**(INFRA-R23): `infra`의 `scripts/images.sh`가 `images.yaml`이 고정한 커밋마다 저장소에 태그가 있는지 묻고, 없으면 옆 폴더의 `streaming`에서 그 커밋을 임시 작업 폴더로 꺼내 `shadowJar` → `docker build` → push한다. `up.sh`가 Harbor와 초기 설정이 준비된 뒤 부른다. 실패하면 어느 이미지인지 출력하고 끝낸다.
+- **러너의 워크플로**: `image`를 `runs-on: [self-hosted, tidelake-image]`로 바꾸고 `ghcr.io` 로그인과 다중 아키텍처 빌드를 뺀다(이 Mac의 아키텍처 하나). 저장소가 내려가 있으면 실패한다. 그 커밋은 다음 `up.sh`가 필요할 때 채운다.
+- **러너의 범위**(ADR-0010): `streaming` 레포에만 등록하고 전용 라벨을 준다. 레포 설정에서 외부 기여자의 PR 워크플로는 승인을 요구한다. 러너는 손으로 켜고 끄는 프로세스로 둔다(자동 시작 서비스로 등록하지 않는다).
+- **잡 셋의 배포**(INFRA-R16): 브랜치 `feat/003-streaming-job`의 차트 `charts/streaming-job`과 bronze 선언을 가져와 silver, gold를 더한다. 004 설계의 격리 토픽 설정과 카탈로그 계정의 `silver`·`gold` 권한, ClickHouse 접속(`clickhouse-streaming` Secret)을 넣는다.
+- **야간 `cluster` 워크플로**(GitHub 러너): 같은 `up.sh`가 돌므로 `streaming`을 옆에 내려받아 `images.sh`가 그 자리에서 빌드한다. 제한 시간을 넘기면 잡 검사를 self-hosted 쪽으로 옮기는 것을 그때 정한다.
+
+## 계약 변경
+
+없음.
+
+## 레포별 변경
+
+| 레포 | 바뀌는 것 |
+| --- | --- |
+| `infra` | Harbor와 그 DB, 인증서, 초기 설정 차트, 노드 신뢰 설정 DaemonSet, `secrets.sh`·`up.sh`·`images.sh`, 호스트 포트 8444, 잡 셋의 배포 선언, 임시 한도 24GiB와 실측 뒤 상한 조정(INFRA-R8, R16, R21~R23) |
+| `streaming` | `image` 워크플로를 self-hosted 러너와 Harbor로 바꾼다. 러너 등록과 레포 설정 |
+| `platform` | `INFRA.md`, ADR-0010, 추적 색인, `STATUS.md`. `e2e/` 실행과 변경 003·004·005의 archive 이동 |
+
+순서: `infra`(Harbor) → 러너와 `streaming` 워크플로 → `infra`(잡 셋) → 실측과 상한 조정 → `platform`.
+
+## 검사 시점
+
+| 요구사항 | 검사 | 레포 | 시점 |
+| --- | --- | --- | --- |
+| INFRA-R21, R22 | 선언 검사(버전 고정, 차트의 기본 비밀값 없음, TLS), 클러스터 검사(익명·평문 거부, 계정별 권한) | `infra` | 매 PR, 야간 |
+| INFRA-R16 | 선언 검사(태그 40자, 저장소 주소), 클러스터 검사(잡 셋 실행 중) | `infra` | 매 PR, 야간 |
+| INFRA-R23 | 띄우기 검증(`lifecycle`) | `infra` | 야간, 수동 |
+| INFRA-R8 | 선언 검사(상한 합) | `infra` | 매 PR |
+| 보류된 검증 | 메인 `e2e/` | `platform` | 수동 |
+
+## 구현 전에 실측으로 확인할 것
+
+문서로 확인하지 못했다. `infra`의 첫 작업에서 확인하고, 안 되면 구현을 멈추고 이 설계를 고친다.
+
+| 항목 | 안 될 때의 대안 |
+| --- | --- |
+| kind v0.33.0의 containerd가 `certs.d`를 읽고, DaemonSet이 써 넣은 설정이 재시작 없이 적용되는지 | `kind/cluster.yaml`의 containerd 설정으로 켠다. 그래도 안 되면 `up.sh`가 노드에 써 넣는 것을 ADR-0007의 예외로 더한다 |
+| 이 Mac의 Docker가 `localhost:8444`(로컬 CA 인증서)에 올리는지 | Docker의 저장소별 CA 폴더에 로컬 CA를 넣는다 |
+| Harbor의 로봇 계정에 정해 둔 비밀값을 API로 넣을 수 있는지 | Job이 발급받은 값을 Secret에 쓴다(Job에 그 Secret만 고치는 권한을 준다) |
+| 차트가 CloudNativePG의 TLS 전용 DB에 붙는지(`sslmode`) | 차트의 내장 DB를 쓰고 비밀번호는 Secret으로 넘길 방법을 다시 본다 |
+| 러너가 이 Mac에서 jar와 이미지를 빌드하는 데 걸리는 시간 | 10분을 넘으면 Gradle 캐시를 러너에 남긴다 |
+
+## 자원 예산
+
+| 항목 | 메모리 상한 |
+| --- | --- |
+| 지금(ClickHouse까지, 실제 선언의 합) | 11.1Gi |
+| 잡 셋(bronze 3.5Gi, silver 2.5Gi, gold 3Gi) | 9Gi |
+| Harbor(core, registry, jobservice, portal, nginx, redis)와 DB | 약 2.3Gi |
+| 합 | 약 22.4Gi |
+
+임시 한도는 24GiB다. Docker의 메모리는 23.4GiB 그대로 둔다. 전부 띄우고 끝에서 끝 검증을 돌리는 동안 컨테이너별 최대 사용량을 재서 이 표 옆에 적고, 상한을 낮춘 뒤 한도를 그 합으로 고친다.
+
+## 검토한 대안
+
+| 대안 | 장점 | 단점 | 결론 |
+| --- | --- | --- | --- |
+| 새 클러스터의 이미지를 러너의 워크플로를 불러서 채우기 | 올리는 경로가 하나다 | `up.sh`가 GitHub와 러너 상태에 묶이고 야간 워크플로에서는 쓸 수 없다 | 버림 |
+| 노드 신뢰 설정을 `up.sh`가 `docker exec`로 쓰기 | 단순하다 | 스크립트가 노드를 직접 고친다(ADR-0007) | 실측이 실패할 때의 대안 |
+| Harbor의 내장 DB | 구성 요소가 하나 준다 | 비밀번호가 values에 남는다 | 버림 |
+
+## 장애 시 동작
+
+- 저장소가 내려감: 떠 있는 잡은 계속 돈다. 다시 뜨는 Pod는 노드에 받아 둔 이미지를 쓴다(태그가 커밋이라 바뀌지 않는다). 새 커밋의 배포만 멈춘다.
+- 클러스터를 지움: 이미지가 사라진다. 다음 `up.sh`가 고정한 커밋을 다시 빌드해 올린다.
+- 러너가 꺼져 있음: `image` 워크플로가 대기하다 시간 초과로 실패한다. 배포할 커밋은 `up.sh`가 채운다.
+- 빌드 실패: `up.sh`가 그 이미지 이름을 출력하고 실패 종료한다. 잡 없이 준비 완료로 넘어가지 않는다.
+
+## 성능 목표와 측정 방법
+
+- 새 클러스터에서 `up.sh`가 끝나는 시간(이미지 빌드 포함)을 잰다. 기본 제한 시간(1500초)을 넘으면 제한 시간을 조정한다.
+- 끝에서 끝 검증의 첫 처리량을 기록한다(변경 003의 남은 항목).
