@@ -42,7 +42,7 @@
 
 ## 다음 할 일
 
-1. **변경 007(이미지 저장소 Harbor, 스트리밍 잡 배포) 진행 중**: Harbor와 그 계정, 잡 셋 배포, 새 클러스터의 이미지 채우기까지 넣었다(INFRA-R16, R21~R23, `infra` T1~T5). 남은 것은 메인 `e2e/` 실행, `infra`의 T6(실측 뒤 상한 조정), `streaming`의 `image` 워크플로, self-hosted 러너 등록이다. 아래 2~4는 변경 007 안에서 한다.
+1. **변경 007(이미지 저장소 Harbor, 스트리밍 잡 배포) 진행 중**: Harbor와 그 계정, 잡 셋 배포, 새 클러스터의 이미지 채우기까지 넣었다(INFRA-R16, R21~R23, `infra` T1~T5). 메인 `e2e/` 7건이 통과했고 실측으로 상한을 낮춰 한도를 21GiB로 고쳤다(`infra` T6). 남은 것은 `streaming`의 `image` 워크플로와 self-hosted 러너 등록이다. 아래 2~4는 변경 007 안에서 한다.
 2. `infra`의 브랜치 `feat/003-streaming-job`(잡 배포 선언, INFRA-R16)에 `KAFKA_DLQ_TOPIC`, silver 잡과 gold 잡의 배포(`infra`의 005 T4, 카탈로그 계정의 `gold` 권한 포함)를 더해 `cluster` 워크플로로 검증하고 머지한다.
 3. 메인 `e2e/`를 실제 클러스터에서 돌린다(BRONZE-R4·R5, INGEST-R8~R10, SILVER-R8, GOLD-R11·R12). Spark가 카탈로그와 S3에 붙는 설정은 이때 처음 확인된다. 첫 처리량을 기록한다.
 4. 마무리: INFRA-R16을 현재 동작 문서에 넣고, 설계 문서에 구현 중 달라진 점을 반영하고, 변경 003, 004, 005를 `archive/`로 옮기고, 각 레포의 tasks를 지운다.
