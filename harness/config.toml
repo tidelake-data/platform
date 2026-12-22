@@ -48,6 +48,7 @@ stacks = ["java", "flink"]
 files = [
   "harness/repos/streaming/checks.yml => .github/workflows/checks.yml",
   "harness/repos/streaming/image.yml => .github/workflows/image.yml",
+  "harness/repos/streaming/actionlint.yaml => .github/actionlint.yaml",
   "harness/repos/streaming/lefthook.yml => lefthook.yml",
 ]
 

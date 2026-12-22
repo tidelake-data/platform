@@ -1,23 +1,25 @@
 name: image
 
-# main의 커밋마다 잡 이미지를 만들어 올린다. 태그는 커밋 해시다. infra가 이 태그를 고정해 배포한다.
+# main의 커밋마다 잡 이미지를 만들어 클러스터 안의 저장소(Harbor)에 올린다. 태그는 커밋 해시다.
+# infra가 이 태그를 고정해 배포한다. 이 Mac의 self-hosted 러너에서만 돈다(ADR-0010).
+# 러너나 저장소가 내려가 있으면 실패한다. 그 커밋은 infra의 up.sh가 필요할 때 채운다.
 on:
   push:
     branches: [main]
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: image-${{ github.sha }}
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tidelake-image]
     timeout-minutes: 20
     env:
       CONTRACTS_DIR: ${{ github.workspace }}/_contracts
+      IMAGE: localhost:8444/tidelake/streaming:${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,17 +38,9 @@ jobs:
           java-version: |
             17
             21
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew shadowJar --no-daemon
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: true
-          platforms: linux/amd64,linux/arm64
-          tags: ghcr.io/tidelake-data/streaming:${{ github.sha }}
+      # 저장소 로그인은 infra의 up.sh가 이 Mac의 Docker에 해 둔 것을 쓴다. GitHub에 비밀값을 두지 않는다.
+      - name: 이미지 빌드와 올리기
+        run: |
+          docker build --tag "$IMAGE" .
+          docker push "$IMAGE"
