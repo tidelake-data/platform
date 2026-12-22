@@ -1,0 +1,4 @@
+# image 워크플로가 도는 self-hosted 러너의 전용 라벨(메인 레포 ADR-0010).
+self-hosted-runner:
+  labels:
+    - tidelake-image
