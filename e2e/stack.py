@@ -68,6 +68,24 @@ class Faults:
 
 
 @dataclass(frozen=True, slots=True)
+class RunningLoadgen:
+    """배경에서 보내고 있는 loadgen. 보내는 도중에 장애를 넣을 때 쓴다."""
+
+    process: "subprocess.Popen[str]"
+
+    @property
+    def sending(self) -> bool:
+        return self.process.poll() is None
+
+    def finish(self) -> LoadgenResult:
+        """끝날 때까지 기다려 출력의 결과 줄을 읽는다."""
+        stdout, stderr = self.process.communicate()
+        found = REPORT.search(stdout)
+        acked, failed = (int(found[1]), int(found[2])) if found else (-1, -1)
+        return LoadgenResult(self.process.returncode, acked, failed, stdout + stderr)
+
+
+@dataclass(frozen=True, slots=True)
 class Quarantined:
     """격리 토픽의 메시지 하나에서 비교에 쓰는 값."""
 
@@ -100,6 +118,18 @@ class Stack:
         faults: Faults | None = None,
     ) -> LoadgenResult:
         """loadgen 명령을 실행하고 출력의 결과 줄을 읽는다."""
+        return self.start_loadgen(count, seed, ids_file, kafka_user, faults).finish()
+
+    def start_loadgen(
+        self,
+        count: int,
+        seed: int,
+        ids_file: Path | None = None,
+        kafka_user: str = "loadgen",
+        faults: Faults | None = None,
+        rate: float | None = None,
+    ) -> RunningLoadgen:
+        """loadgen 명령을 배경으로 띄운다. rate를 주면 초당 그 건수를 넘지 않게 보낸다."""
         env = self.env
         password = env[f"KAFKA_{kafka_user.upper()}_PASSWORD"]
         command = ["uv", "run", "--quiet", "python", "-m", "tidelake_loadgen"]
@@ -110,12 +140,14 @@ class Stack:
             command += ["--ids-file", str(ids_file)]
         if faults is not None:
             command += faults.arguments()
-        done = subprocess.run(  # noqa: S603  # 테스트가 정한 고정 명령과 숫자 인자만 넘긴다
+        if rate is not None:
+            command += ["--rate", str(rate)]
+        process = subprocess.Popen(  # noqa: S603  # 테스트가 정한 고정 명령과 숫자 인자만 넘긴다
             command,
             cwd=ROOT / "repos" / "loadgen",
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            check=False,
             env={
                 **env,
                 "KAFKA_USER": kafka_user,
@@ -125,9 +157,7 @@ class Stack:
                 "SCHEMA_REGISTRY_CA_FILE": env["LOCAL_CA_FILE"],
             },
         )
-        found = REPORT.search(done.stdout)
-        acked, failed = (int(found[1]), int(found[2])) if found else (-1, -1)
-        return LoadgenResult(done.returncode, acked, failed, done.stdout + done.stderr)
+        return RunningLoadgen(process)
 
     def bronze_event_ids(self) -> list[str]:
         return self.event_ids(BRONZE)

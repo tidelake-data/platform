@@ -2,10 +2,16 @@
 
 import os
 import time
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pytest
 
+from e2e.gold import spark_session
 from e2e.stack import Stack
+
+if TYPE_CHECKING:
+    from pyspark.sql import SparkSession
 
 
 @pytest.fixture(scope="session")
@@ -21,3 +27,11 @@ def seed() -> int:
     """
     fixed = os.environ.get("E2E_SEED")
     return int(fixed) if fixed else time.time_ns() % 2**31
+
+
+@pytest.fixture(scope="session")
+def spark(stack: Stack, tmp_path_factory: pytest.TempPathFactory) -> Iterator["SparkSession"]:
+    """Iceberg gold를 읽는 Spark. 띄우는 데 오래 걸려 한 번만 만든다."""
+    session = spark_session(stack.env, tmp_path_factory.mktemp("spark"))
+    yield session
+    session.stop()

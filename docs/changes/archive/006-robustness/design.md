@@ -64,6 +64,8 @@ JobManager가 죽으면 Kubernetes HA가 `s3://flink-state/<잡>/ha`의 기록�
 
 안 되면 멈추고 이 설계를 고친다.
 
+**실측 결과(2026-12-23)**: 라벨은 `app=<잡>`, `component=jobmanager`·`taskmanager`다. 재시작 설정은 더하지 않았다. TaskManager는 4.3~12.7초, JobManager는 24.2~41.4초에 다시 준비됐고 세 검증이 모두 통과했다(bronze는 2분 12초, gold는 5분 2초가 걸렸다). TaskManager가 다시 준비되고 15초 뒤에 JobManager를 지우는 간격으로 충분했다. 다시 뜨는 동안의 메모리는 재지 않았다(지운 뒤에 새 Pod가 뜬다). `infra`는 `images.yaml`만 올렸다.
+
 ## 검토한 대안
 
 | 대안 | 장점 | 단점 | 선택 |
