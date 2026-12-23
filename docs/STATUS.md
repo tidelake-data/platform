@@ -5,14 +5,14 @@
 
 ## 지금 단계
 
-**4단계(이벤트 완성)의 견고성까지 끝났다.** 잡 셋(bronze, silver, gold)이 로컬 클러스터에 떠 있고 메인 `e2e/` 7건(2026-12-21)과 복구 검증 3건(2026-12-23, Pod를 지워도 결과가 같다)이 통과했다. 남은 것은 역압과 관측성(변경 008)이다.
+**4단계(이벤트 완성)가 끝났다.** 잡 셋(bronze, silver, gold)과 지표 수집기가 로컬 클러스터에 떠 있다. 2026-12-23에 메인 `e2e/` 7건, 복구 검증 3건(Pod를 지워도 결과가 같다), 역압 검증 4건(10만 건을 한꺼번에 보내거나 ClickHouse를 내려도 결과가 같다)이 통과했다. 다음은 5단계(CDC)다.
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | 1 | 메인 레포와 하네스, `contracts` 첫 이벤트 스키마 | 완료 |
 | 2 | `infra`: 로컬 kind에 Kafka, 스키마 레지스트리, SeaweedFS. Argo CD로 반영, TLS·인증 | 완료 |
 | 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 완료(10만 건 일치, 첫 처리량 초당 15,696건) |
-| 4 | 이벤트 완성: silver(변경 004) → gold·ClickHouse(005) → 견고성(006) | 004, 005, 006 완료(끝에서 끝 검증과 복구 검증 포함). 역압·관측성(008) 대기 |
+| 4 | 이벤트 완성: silver(변경 004) → gold·ClickHouse(005) → 견고성(006) → 역압·관측성(008) | 완료 |
 | 5 | CDC 한 줄 관통 | 대기 |
 | 6 | CDC 완성과 스트림 결합 | 대기 |
 | 7 | `batch`: 백필, 병합, 컴팩션, Airflow | 대기 |
@@ -25,13 +25,12 @@
 | --- | --- | --- | --- |
 | `platform`(메인) | 하네스, 문서 | 있음 | 있음 |
 | `contracts` | 행동 이벤트, 격리 레코드, gold 테이블 셋의 계약 0.3.0 | 있음 | 있음 |
-| `infra` | 로컬 플랫폼, 카탈로그, Flink 오퍼레이터, 격리 토픽, ClickHouse, 이미지 저장소, 잡 셋 배포(INFRA-R1~R23) | 있음(`checks`, 야간 `cluster`) | 있음 |
+| `infra` | 로컬 플랫폼, 카탈로그, Flink 오퍼레이터, 격리 토픽, ClickHouse, 이미지 저장소, 잡 셋 배포, 지표 수집기와 조회 화면(INFRA-R1~R28, OBS-R1~R8) | 있음(`checks`, 야간 `cluster`) | 있음 |
 | `loadgen` | 행동 이벤트 생성기, 결함 주입, 쏠림과 늦은 이벤트, gold 기대 값 | 있음 | 있음 |
 | `streaming` | Flink 잡 `bronze-behavior`, `silver-behavior`, `gold-behavior` | 있음(`checks`, self-hosted 러너의 `image`) | 있음 |
 | `batch`, `backend`, `frontend` | 비어 있음 | 없음 | 없음 |
 
 이미지 빌드 러너는 이 Mac의 `~/actions-runner-tidelake`에 있고 `streaming` 레포에만 등록돼 있다(ADR-0010). 자동으로 뜨지 않는다. `./run.sh`로 켠다. 꺼져 있거나 클러스터가 내려가 있으면 `streaming`의 `image` 워크플로가 실패하고, 그 커밋의 이미지는 `infra`의 `up.sh`가 필요할 때 채운다. 클러스터를 새로 만들면 로컬 CA와 계정의 비밀값이 바뀌고 접속 정보는 `repos/infra/.env.local`에 다시 쓰인다.
-
 새 레포는 첫 커밋의 CI가 통과한 직후에 `main` 보호(필수 검사 `checks`, PR 필수, 관리자 포함, 강제 push 금지)를 건다.
 
 ## 아직 하지 않은 것
@@ -40,11 +39,12 @@
 - 계약의 패키지 배포, 버전 올리기 PR 자동 생성: 지금은 각 레포가 `contracts.lock`의 커밋에서 빌드 때 생성한다.
 - 변경분 커버리지는 레포의 CI를 만들 때, 변이 테스트는 3단계 야간 워크플로에 넣는다.
 - `post-edit-format` hook은 Python만 다룬다. Java와 TypeScript는 해당 레포를 만들 때 추가한다.
-- backend의 서비스 목록은 9단계 spec에서 정한다(ADR-0005). 야간 워크플로는 하네스 점검만 있다. `e2e/`는 손으로 실행한다(평소는 `-m "e2e and not recovery"`, 복구 검증은 `-m "e2e and recovery"`. gold 검증은 JDK 17이나 21이 필요하다. 이 Mac의 기본 JDK 24에서는 Spark가 뜨지 않는다). 야간에 넣는 것은 3단계 마무리에서 정한다. `infra`의 실제 클러스터 검사는 야간과 수동 실행이다. 야간의 GitHub 러너(4 vCPU, 16GB)에는 잡 셋이 들어가지 않아 잡 셋을 빼고 돌린다(2026-12-23에 72건 통과). 잡 셋의 검사(INFRA-R16, R23)는 이 Mac에서 손으로 돌린다(2026-12-21에 전체 50건 통과).
+- backend의 서비스 목록은 9단계 spec에서 정한다(ADR-0005). 야간 워크플로는 하네스 점검만 있다. `e2e/`는 손으로 실행한다(평소는 `-m "e2e and not recovery and not backpressure"`, 복구 검증은 `-m "e2e and recovery"`, 역압 검증은 `-m "e2e and backpressure"`. gold 검증은 JDK 17이나 21이 필요하다. 이 Mac의 기본 JDK 24에서는 Spark가 뜨지 않는다). 야간에 넣는 것은 3단계 마무리에서 정한다. `infra`의 실제 클러스터 검사는 야간과 수동 실행이다. 야간의 GitHub 러너(4 vCPU, 16GB)에는 잡 셋이 들어가지 않아 잡 셋을 빼고 돌린다(2026-12-23에 72건 통과). 잡 셋의 검사(INFRA-R16, R23)는 이 Mac에서 손으로 돌린다(2026-12-21에 전체 50건 통과).
 
 ## 다음 할 일
 
-1. 변경 008(역압, 관측성)의 spec을 쓴다. 지표 수집기를 올려야 해서 메모리 예산(INFRA-R8)을 다시 정한다. 잡 제출이 실패하면 JobManager가 잡 없이 떠 있고 Flink 오퍼레이터가 기다리기만 하는 문제(2026-12-23에 S3 관문이 내려간 동안 발생)도 여기서 다룬다.
-2. 3단계가 끝났으므로 하네스가 작업 속도를 막는지 점검하고 조정한다(ADR-0003, `docs/ROADMAP.md`).
+1. 5단계(CDC 한 줄 관통)의 spec을 쓴다: PostgreSQL → Debezium → Kafka → Flink → silver.
+2. 3단계가 끝났으므로 하네스가 작업 속도를 막는지 점검하고 조정한다(ADR-0003, `docs/ROADMAP.md`). 현재 동작 문서 셋(INFRA, INGEST, GOLD)이 상한 8000바이트에 닿아 있어 다음 요구사항을 더하려면 영역을 나눠야 한다.
+3. 확인하지 못한 것: Argo CD가 `ServiceMonitor`의 `metricRelabelings`만 바뀐 커밋을 차이 없음으로 판정했다(2026-12-23, 변경 008의 design). 선언이 바뀌는 도중에 오브젝트 스토리지가 내려가 생기는 잡의 교착은 런북(`docs/runbooks/streaming-job-not-running.md`)의 절차를 실제로 써 보지 못했다.
 
-로컬 클러스터는 2026-12-23에 다시 만들어 떠 있다(`up.sh` 20분 4초). `infra`의 `main`을 따라가고(INFRA-R24), 노드 재시작 시험은 약 3분 20초 만에 Pod와 잡 셋이 회복되어 통과했고(INFRA-R26), SeaweedFS Pod를 다시 만들어도 객체가 남는 것을 확인했다(INFRA-R27).
+로컬 클러스터는 `infra`의 `main`을 따라간다(INFRA-R24). 메모리 상한 합 21.0GiB와 CPU 상한 합 12.0코어가 한도(INFRA-R8)에 꼭 맞아, 컨테이너를 더하려면 다른 것을 낮춰야 한다. TaskManager가 0.5코어가 된 뒤 처리량은 10만 건에 초당 6,056건이다.

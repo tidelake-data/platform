@@ -30,6 +30,7 @@ addopts = "--cov=scripts --cov-branch --cov-report=term-missing --cov-fail-under
 markers = [
   "e2e: infra의 로컬 스택이 떠 있어야 하는 끝에서 끝 검증",
   "recovery: 보내는 도중에 잡의 Pod를 지우는 복구 검증(e2e와 같이 붙는다. 평소에는 `e2e and not recovery`)",
+  "backpressure: 과부하와 하류 정지를 만드는 역압 검증(e2e와 같이 붙는다. 평소에는 뺀다)",
 ]
 
 [tool.mypy]
