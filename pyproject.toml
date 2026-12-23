@@ -15,6 +15,8 @@ e2e = [
     "fastavro>=1.9",
     # Iceberg gold(동등 삭제가 있는 테이블)를 읽는다. Iceberg의 Spark 런타임이 4.1용이라 그 판에 맞춘다.
     "pyspark>=4.1,<4.2",
+    # 원천 DB(PostgreSQL)의 지금 행을 읽어 silver와 비교한다.
+    "psycopg[binary]>=3.2",
 ]
 
 [tool.uv]
