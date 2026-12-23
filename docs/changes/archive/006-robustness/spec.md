@@ -1,7 +1,7 @@
 ---
 id: 006
 title: 이벤트 파이프라인의 견고성(장애 복구, 모르는 이벤트 종류, 스키마 진화)
-status: 구현 중   # 초안 → 승인 → 구현 중 → 완료
+status: 완료   # 초안 → 승인 → 구현 중 → 완료
 repos: [streaming, loadgen, infra, platform]
 areas: [BRONZE, SILVER, GOLD, INGEST]
 created: 2026-12-23

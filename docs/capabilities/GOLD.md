@@ -22,6 +22,7 @@ silver의 이벤트를 화면이 바로 읽을 지표로 집계하는 스트리�
 | GOLD-R10 | 잡이 체크포인트에서 다시 시작해도 세 테이블의 최종 값은 실패 없는 실행과 같다. |
 | GOLD-R11 | ClickHouse의 세 테이블을 키별 최신 값으로 조회한 결과는 Iceberg `gold`의 같은 테이블과 같다. |
 | GOLD-R12 | 결함, 늦은 이벤트, 상품 쏠림을 섞어 보낸 N건에 대해, Iceberg `gold`와 ClickHouse의 값이 `loadgen`이 남긴 기대 결과와 같다. |
+| GOLD-R14 | 실제 클러스터에서 이벤트를 보내는 도중에 gold 잡의 Pod가 죽어도, 잡이 다시 뜬 뒤 Iceberg `gold`와 ClickHouse의 값이 `loadgen`의 기대 결과와 같다. |
 | GOLD-R13 | gold 세 테이블의 컬럼은 `contracts`의 스키마에서 만들고, Iceberg와 ClickHouse의 테이블 컬럼이 그 스키마와 같다. |
 
 ## 현재 동작
@@ -35,7 +36,7 @@ silver의 이벤트를 화면이 바로 읽을 지표로 집계하는 스트리�
 | `gold.product_activity_1m` | `window_start`, `product_id` | 조회·클릭·담기·빼기 건수, 담은 수량, 뺀 수량, `event_count` |
 | `gold.session_funnel` | `session_id` | `event_count`, 첫·마지막 발생 시각, 조회·클릭·담기의 첫 발생 시각(없으면 null) |
 
-- **`UNKNOWN`**: `event_type`이 `UNKNOWN`인 이벤트는 건수 테이블과 세션의 이벤트 수에 센다. `product_id`가 있으면 상품 테이블의 `event_count`에도 센다(종류별 건수에는 넣지 않는다).
+- **`UNKNOWN`**: silver가 `event_type`의 `UNKNOWN`을 격리하므로(SILVER-R11) 새로 들어오지 않는다. 그 전에 silver에 들어간 것은 지금처럼 센다. `event_type`이 `UNKNOWN`인 이벤트는 건수 테이블과 세션의 이벤트 수에 센다. `product_id`가 있으면 상품 테이블의 `event_count`에도 센다(종류별 건수에는 넣지 않는다).
 - **구간 집계는 두 단계다**: 1차는 키에 분산 번호(`event_id`에서 만든다. 기본은 병렬도의 4배 개)를 붙여 묶고 1초마다 부분 합을 낸다. 2차는 원래 키로 부분 합을 더한다. 한 상품에 몰린 이벤트가 병렬 작업에 고르게 나뉜다(R9).
 - **값을 내는 때**: 값이 바뀐 키의 최신 값을 내보내기 주기(기본 5초)마다 하나씩 낸다. 워터마크를 기다리지 않아 진행 중인 구간의 값도 보이고, 구간이 끝날 때까지 늘어난다.
 - **값은 순서와 무관하다**: 더하기와 최솟값·최댓값만 쓴다.
@@ -54,10 +55,10 @@ silver의 이벤트를 화면이 바로 읽을 지표로 집계하는 스트리�
 - **설정**: 기간과 주기는 환경변수로 바꾼다(`repos/streaming/.env.example`). 허용 기간은 silver의 판정 기간과 같아야 한다.
 - **ClickHouse**: 접속점과 계정은 [`INFRA.md`](INFRA.md)에 있다. `streaming` 계정이 `gold`에 쓰고 `e2e` 계정이 읽는다.
 - **검사 시점**: 집계 규칙은 단위 테스트, 연산자는 테스트 하네스, 잡 전체·쏠림·복구는 미니 클러스터와 로컬 Iceberg 테이블로 매 PR에서 본다(R1~R10, R13). 이때 ClickHouse 자리에는 받은 행을 모으는 sink를 쓴다.
-  실제 클러스터의 R11, R12는 메인의 `e2e/test_gold_pipeline.py`가 본다(손으로 실행한다. 2026-12-21에 통과했다). Iceberg gold는 Spark로 읽는다(PyIceberg 0.12.0은 동등 삭제가 있는 테이블을 읽지 못한다).
+  실제 클러스터의 R11, R12는 메인의 `e2e/test_gold_pipeline.py`가 본다(손으로 실행한다. 2026-12-21에 통과했다). Pod를 지우는 R14는 `e2e/test_recovery.py`가 본다([`BRONZE.md`](BRONZE.md)의 복구 검증). Iceberg gold는 Spark로 읽는다(PyIceberg 0.12.0은 동등 삭제가 있는 테이블을 읽지 못한다).
 
 ## 아직 없는 것
 
 - 전환율: 저장하지 않는다. 조회할 때 `gold.session_funnel`에서 계산한다.
-- 역압, 노드 장애 후 복구, 스키마 진화, 관측성: 변경 006.
+- 역압, 관측성: 변경 008.
 - 상품 정보를 붙인 지표: 6단계. gold의 과거 구간 다시 만들기와 컴팩션: 7단계. 화면과 조회 API: 9단계.

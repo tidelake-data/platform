@@ -8,6 +8,7 @@ Spark로 읽는다(JDK 17이나 21이 필요하다. JAVA_HOME으로 알린다).
 import json
 import shutil
 import subprocess
+import time
 import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -201,3 +202,75 @@ def iceberg_rows(spark: "SparkSession", table: GoldTable) -> list[Row]:
     # 이름은 계약에서 읽은 것이다.
     found = spark.sql(f"SELECT {select} FROM {CATALOG}.{table.name}").collect()  # noqa: S608
     return [row.asDict() for row in found]
+
+
+Rows = dict[Key, Row]
+# silver까지의 지연(약 25초)에 gold의 새 스냅숏 확인, 내보내기 주기, 커밋이 더해진다.
+WAIT_SECONDS = 600
+POLL_SECONDS = 5
+# 단계마다 체크포인트 10초와 새 스냅숏 확인 주기가 있어 세 단계를 지나는 데 40초쯤 걸린다.
+# 이 시간 동안 gold가 바뀌지 않으면 앞서 보낸 이벤트가 다 반영된 것으로 본다.
+QUIET_SECONDS = 60
+
+
+def read_both(env: Mapping[str, str], spark: "SparkSession", table: GoldTable) -> tuple[Rows, Rows]:
+    """한 테이블을 Iceberg와 ClickHouse에서 읽는다."""
+    return by_key(table, iceberg_rows(spark, table)), by_key(table, clickhouse_rows(env, table))
+
+
+def settled_iceberg(
+    env: Mapping[str, str], spark: "SparkSession", tables: tuple[GoldTable, ...]
+) -> dict[str, Rows]:
+    """앞선 테스트가 보낸 이벤트가 gold에 다 반영된 뒤의 Iceberg 값.
+
+    반영되는 중에 읽은 값을 기준으로 삼으면 그 뒤에 더해진 몫이 이번 실행의 몫으로 보인다.
+    """
+    deadline = time.monotonic() + WAIT_SECONDS
+    previous: dict[str, tuple[Rows, Rows]] | None = None
+    while True:
+        current = {table.name: read_both(env, spark, table) for table in tables}
+        agreed = all(iceberg == clickhouse for iceberg, clickhouse in current.values())
+        if agreed and current == previous:
+            return {name: iceberg for name, (iceberg, _) in current.items()}
+        if time.monotonic() >= deadline:
+            raise TimeoutError("앞서 보낸 이벤트가 제한 시간 안에 gold에 다 반영되지 않았다")
+        previous = current
+        time.sleep(QUIET_SECONDS)
+
+
+def wanted_rows(
+    tables: tuple[GoldTable, ...], before: Mapping[str, Rows], expected_gold: Mapping[str, Any]
+) -> dict[str, Rows]:
+    """보내기 전의 값에 이번 실행의 기대 값을 합친, 있어야 할 값."""
+    wanted: dict[str, Rows] = {}
+    for table in tables:
+        added = by_key(table, expected_gold[table.name.split(".")[1]])
+        if not added:
+            raise ValueError(f"기대 결과에 {table.name}의 행이 없다")
+        wanted[table.name] = {
+            key: merged(table, before[table.name].get(key), row) for key, row in added.items()
+        }
+    return wanted
+
+
+def wait_for_rows(
+    env: Mapping[str, str],
+    spark: "SparkSession",
+    tables: tuple[GoldTable, ...],
+    wanted: Mapping[str, Rows],
+) -> dict[str, tuple[Rows, Rows]]:
+    """두 저장소가 wanted와 같아지거나 제한 시간이 될 때까지 기다려, wanted의 키만 돌려준다."""
+    deadline = time.monotonic() + WAIT_SECONDS
+    found: dict[str, tuple[Rows, Rows]] = {}
+    while True:
+        for table in tables:
+            keys = set(wanted[table.name])
+            iceberg, clickhouse = read_both(env, spark, table)
+            found[table.name] = (
+                {key: row for key, row in iceberg.items() if key in keys},
+                {key: row for key, row in clickhouse.items() if key in keys},
+            )
+        settled = all(found[name] == (rows, rows) for name, rows in wanted.items())
+        if settled or time.monotonic() >= deadline:
+            return found
+        time.sleep(POLL_SECONDS)
