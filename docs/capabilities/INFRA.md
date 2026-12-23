@@ -50,7 +50,7 @@
 | 6 | 카탈로그 초기 설정(카탈로그 `lakehouse`, 계정, 권한), 이미지 저장소 초기 설정(프로젝트, 계정) | |
 | 7~9 | 스트리밍 잡 bronze, silver, gold(앞의 잡이 실행 중이어야 넘어간다) | `images.yaml`의 커밋 |
 
-`up.sh`는 저장소에 고정한 커밋의 잡 이미지가 없으면 옆 폴더의 `streaming`에서 빌드해 올리고(JDK와 Docker 필요), 모두 준비된 뒤 `contracts.lock`의 스키마를 등록한다(INGEST-R7).
+`up.sh`는 `contracts.lock`의 스키마를 등록하고(INGEST-R7), 고정한 커밋의 잡 이미지가 저장소에 없으면 옆 폴더의 `streaming`에서 빌드해 올린다(JDK, Docker).
 
 - **접속점**(호스트 기준, 모두 TLS와 인증 필수. 로컬 CA는 cert-manager가 만든다)
 
@@ -68,12 +68,12 @@
 - **스키마 레지스트리 계정**: `admin`, `contracts`, `loadgen`, `streaming`.
 - **S3 접근 키와 버킷**: 버킷은 `lakehouse`(테이블), `flink-state`(체크포인트). `polaris`는 `lakehouse`만, `streaming`은 두 버킷, `e2e`는 `lakehouse` 읽기만, `admin`은 전부.
 - **카탈로그 계정**: `streaming`은 카탈로그 `lakehouse`의 내용 관리, `e2e`는 읽기만.
-- **이미지 저장소**: Harbor다. 주소는 호스트와 노드에서 같은 `localhost:8444`다(노드의 8444는 `registry-node`가 Harbor로 넘긴다). 프로젝트 `tidelake`는 비공개이고, 계정은 올리는 `robot$tidelake+push`와 받는 `robot$tidelake+pull`이다.
+- **이미지 저장소**: 주소는 호스트와 노드에서 같은 `localhost:8444`다(노드의 8444는 `registry-node`가 Harbor로 넘긴다). 프로젝트 `tidelake`는 비공개이고, 계정은 올리는 `robot$tidelake+push`와 받는 `robot$tidelake+pull`이다.
 - **스트리밍 잡**: 잡 셋이 차트 `charts/streaming-job`을 같이 쓴다. 상태는 `s3://flink-state/<잡>/`에 두고, 실패한 잡은 오퍼레이터가 다시 띄운다.
 - **ClickHouse**: 클러스터 안의 주소는 `https://clickhouse.clickhouse.svc:8443`이다. 계정 `streaming`은 데이터베이스 `gold`에 테이블 만들기·쓰기·읽기, `e2e`는 `gold` 읽기만. 테이블은 gold 잡이 만든다.
 - **토픽**: `commerce.behavior.v1`(파티션 6개, 보존 1일, `LogAppendTime`)과 격리 토픽 `commerce.behavior.dlq.v1`(3개, 7일).
 - **비밀값**: Kafka 비밀번호는 Strimzi가, 나머지는 `scripts/secrets.sh`가 클러스터 안에 임의 값으로 만든다. 호스트용 접속 정보는 `up.sh`가 `.env.local`과 `.local/`에 쓴다(이름 목록은 `.env.example`).
-- **검사 시점**: 선언만으로 판정하는 것(R4, R8, R9, R14, R16, R10·R17·R19~R23의 일부)은 매 PR의 `checks`, 나머지는 클러스터를 띄우는 `cluster` 워크플로(야간, 수동)가 본다.
+- **검사 시점**: 선언만으로 판정하는 것(R4, R8, R9, R14, R16, R10·R17·R19~R23의 일부)은 매 PR의 `checks`, 나머지는 `cluster` 워크플로(야간, 수동)가 본다. 야간은 잡 셋을 빼고 띄워 R16·R23의 클러스터 검사는 수동이다.
 
 ## 아직 없는 것
 
