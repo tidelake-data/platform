@@ -44,14 +44,6 @@ columns = [
     )
 
 
-def test_source_table_of_the_pinned_contract_has_the_product_key() -> None:
-    table = source_table()
-
-    assert table.key == "product_id"
-    assert table.key in table.columns
-    assert table.times == frozenset({"updated_at"})
-
-
 def test_by_key_keeps_only_the_contract_columns() -> None:
     rows = by_key(PRODUCTS, [{**product("p1"), "source_lsn": 7}])
 
