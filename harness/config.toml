@@ -124,7 +124,8 @@ max_bytes = 12000
 
 # 추적 색인이 훑는 대상. 요구사항 ID가 적힌 파일을 테스트와 구현으로 나눈다.
 [trace]
-exclude_dirs = ["docs", ".git", ".venv", "node_modules", "build", "target", ".claude"]
+# bin은 IDE의 Java 확장이 레포 안에 만드는 빌드 산출물이다(Gradle의 build와 같은 내용).
+exclude_dirs = ["docs", ".git", ".venv", "node_modules", "build", "target", "bin", ".claude"]
 exclude_suffixes = [".md", ".lock"]
 # 요구사항 ID 예시를 담은 하네스 자체 테스트는 세지 않는다.
 exclude_paths = ["tests/test_harness.py"]
