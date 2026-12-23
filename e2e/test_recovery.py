@@ -115,7 +115,7 @@ def test_silver_matches_the_expected_result_when_its_pods_are_killed(
     faults = Faults(
         expect_file, duplicate=0.05, out_of_order=0.1, violation=0.02, undecodable=0.001
     )
-    silver_before = set(stack.silver_event_ids())
+    silver_before = set(stack.settled_event_ids(SILVER, WAIT_SECONDS))
     mark = stack.dlq_mark()
 
     running = stack.start_loadgen(COUNT, seed, faults=faults, rate=RATE)

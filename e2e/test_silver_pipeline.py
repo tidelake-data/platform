@@ -28,7 +28,8 @@ def test_faulty_events_split_into_silver_and_quarantine_as_expected(
     faults = Faults(
         expect_file, duplicate=0.05, out_of_order=0.1, violation=0.02, undecodable=0.001
     )
-    silver_before = set(stack.silver_event_ids())
+    # 앞선 테스트의 이벤트를 silver 잡이 아직 처리하는 중일 수 있다. 멈춘 뒤의 값을 기준으로 삼는다.
+    silver_before = set(stack.settled_event_ids(SILVER, WAIT_SECONDS))
     mark = stack.dlq_mark()
 
     result = stack.loadgen(COUNT, seed, faults=faults)

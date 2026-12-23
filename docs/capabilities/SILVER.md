@@ -20,6 +20,7 @@ bronze에 쌓인 이벤트 가운데 믿고 집계할 수 있는 것만 Iceberg 
 | SILVER-R8 | 결함을 섞어 보낸 N건에 대해, silver의 `event_id` 집합과 사유별 격리 건수가 `loadgen`이 남긴 기대 결과와 같다. |
 | SILVER-R9 | `silver.behavior_events`의 행은 bronze의 도착 시각 `kafka_timestamp`를 가진다. |
 | SILVER-R10 | 실제 클러스터에서 이벤트를 보내는 도중에 silver 잡의 Pod가 죽어도, 잡이 다시 뜬 뒤 silver의 `event_id` 집합과 사유별 격리 건수가 `loadgen`의 기대 결과와 같다. |
+| SILVER-R12 | 처리 능력보다 빠르게 이벤트가 들어오는 동안 silver 잡은 재시작하지 않고, 따라잡은 뒤 silver와 격리 토픽의 결과가 기대 결과와 같다. |
 | SILVER-R11 | `event_type`이 `UNKNOWN`으로 읽힌 이벤트는 silver에 넣지 않고 사유 `UNKNOWN_EVENT_TYPE`으로 격리한다. |
 
 ## 현재 동작
@@ -45,7 +46,7 @@ bronze에 쌓인 이벤트 가운데 믿고 집계할 수 있는 것만 Iceberg 
 - **지연**: silver에 보이기까지 bronze의 커밋(최대 10초), 새 스냅숏 확인(5초), silver의 커밋(최대 10초)이 더해진다.
 - **설정**: 기간과 주기는 환경변수로 바꾼다(`repos/streaming/.env.example`).
 - **검사 시점**: 규칙은 단위 테스트, 중복 판정 연산자는 테스트 하네스, 잡 전체와 복구는 미니 클러스터와 로컬 Iceberg 테이블로 매 PR에서 본다(R1~R7, R9, R11).
-  실제 클러스터의 R8은 메인의 `e2e/test_silver_pipeline.py`가 본다(손으로 실행한다. 2026-12-21에 통과했다). Pod를 지우는 R10은 `e2e/test_recovery.py`가 본다([`BRONZE.md`](BRONZE.md)의 복구 검증).
+  실제 클러스터의 R8은 메인의 `e2e/test_silver_pipeline.py`가 본다(손으로 실행한다. 2026-12-21에 통과했다). Pod를 지우는 R10은 `e2e/test_recovery.py`, 과부하(R12)는 `e2e/test_backpressure.py`가 본다([`BRONZE.md`](BRONZE.md)).
 
 ## 아직 없는 것
 

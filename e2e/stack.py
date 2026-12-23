@@ -32,6 +32,9 @@ WIRE_HEADER_BYTES = 5
 # 파이프라인이 도착보다 5분 넘게 미래인 이벤트를 격리하기 때문이다.
 MAX_SPAN_MS = 200_000
 SUBJECT = "commerce.behavior.v1-value"
+# 테이블이 멈췄는지 볼 때 두 번 읽는 간격. 체크포인트 주기(10초)의 두 배를 넘긴다.
+SETTLE_SECONDS = 25
+SETTLED_READS = 3
 REPORT = re.compile(r"^acked=(\d+) failed=(\d+)$", re.MULTILINE)
 
 
@@ -198,6 +201,24 @@ class Stack:
         table.io = load_file_io(properties=storage, location=table.metadata_location)
         ids = table.scan(selected_fields=("event_id",)).to_arrow().column("event_id").to_pylist()
         return [str(value) for value in ids]
+
+    def settled_event_ids(self, table_name: str, timeout_seconds: float) -> list[str]:
+        """앞선 테스트가 보낸 이벤트가 다 반영된 뒤의 event_id 목록.
+
+        반영되는 중에 읽은 값을 기준으로 삼으면 그 뒤에 들어온 행이 이번 실행의 몫으로 보인다.
+        두 번 이어서 값이 그대로면 다 반영된 것으로 친다. 한 번만 보면 앞 단계의 큰 스냅숏을
+        처리하느라 커밋이 잠시 없는 때를 멈춘 것으로 잘못 본다.
+        """
+        deadline = time.monotonic() + timeout_seconds
+        counts: list[int] = []
+        while True:
+            current = self.event_ids(table_name)
+            counts.append(len(current))
+            if len(counts) >= SETTLED_READS and len(set(counts[-SETTLED_READS:])) == 1:
+                return current
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"{table_name}이 {timeout_seconds}초 안에 멈추지 않았다")
+            time.sleep(SETTLE_SECONDS)
 
     def wait_for_bronze(self, wanted: set[str], timeout_seconds: float) -> tuple[list[str], float]:
         return self.wait_for(BRONZE, wanted, timeout_seconds)

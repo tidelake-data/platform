@@ -17,6 +17,7 @@ Kafka에 들어온 이벤트를 값의 변경 없이 Iceberg 테이블에 쌓는
 | BRONZE-R5 | 명령 하나로 N건을 보내고 bronze에 모두 쌓일 때까지의 시간과 초당 건수를 재서 기록한다. |
 | BRONZE-R6 | bronze 잡은 해독할 수 없는 메시지를 만나도 멈추지 않고, 그 메시지를 격리 토픽으로 보낸다. |
 | BRONZE-R7 | 실제 클러스터에서 이벤트를 보내는 도중에 bronze 잡의 Pod가 죽어도, 잡이 다시 뜬 뒤 bronze의 행 수는 보낸 건수 N이고 `event_id`의 집합이 같다. |
+| BRONZE-R9 | 처리 능력보다 빠르게 이벤트가 들어오는 동안 bronze 잡은 재시작하지 않고 체크포인트를 계속 완료하며, 전송이 끝난 뒤 lag이 0으로 돌아오고 bronze의 건수가 보낸 건수와 같다. |
 | BRONZE-R8 | bronze 잡은 자기가 가진 계약보다 새 버전(깨지지 않는 변경)으로 쓴 메시지를 만나도 멈추지 않고, 자기가 아는 필드를 bronze에 적재한다. |
 
 ## 현재 동작
@@ -34,7 +35,9 @@ Kafka에 들어온 이벤트를 값의 변경 없이 Iceberg 테이블에 쌓는
   실제 Kafka·카탈로그·오브젝트 스토리지를 거치는 R4(10,000건)와 R5는 메인의 `e2e/`가 본다(손으로 실행한다. 2026-12-21에 로컬 클러스터에서 통과했다). R5의 첫 측정값은 10만 건에 초당 15,696건이다(보내기 3.01초, 끝에서 끝 6.37초).
 - **끝에서 끝 검증**: `infra`의 `up.sh`로 띄우고 접속 정보를 환경변수로 올린 뒤 `uv run pytest -m e2e --no-cov e2e`.
   처리량 측정 결과는 `e2e/results/throughput.json`에 남는다(git 제외).
-- **복구 검증**(R7): `uv run pytest -m "e2e and recovery" --no-cov e2e`. 3만 건을 초당 250건으로 보내는 동안 잡의 TaskManager와 JobManager를 한 번씩 지우고 같은 대조를 한다. 다시 뜨는 데 걸린 시간은 `e2e/results/recovery.json`에 남는다. 2026-12-23의 첫 측정은 bronze 4.3초와 24.2초, silver 12.7초와 39.9초, gold 6.4초와 41.4초다(TaskManager, JobManager 순). 이 Mac에서 손으로 돌린다.
+- **복구 검증**(R7): `uv run pytest -m "e2e and recovery" --no-cov e2e`. 3만 건을 초당 250건으로 보내는 동안 잡의 TaskManager와 JobManager를 한 번씩 지우고 같은 대조를 한다. 다시 뜨는 데 걸린 시간은 `e2e/results/recovery.json`에 남는다. 2026-12-23의 측정은 bronze 4.3초와 31.5초, silver 6.3초와 31.5초, gold 4.3초와 29.3초다(TaskManager, JobManager 순). 이 Mac에서 손으로 돌린다.
+- **역압 검증**(R9): `uv run pytest -m "e2e and backpressure" --no-cov e2e`. 결함을 섞은 10만 건을 속도 제한 없이 보내 밀리게 하고, 잡 셋이 재시작하지 않는지와 다 따라잡은 뒤 bronze·silver·gold·ClickHouse의 결과가 기대 결과와 같은지 본다(SILVER-R12, GOLD-R15). 보내는 도중 ClickHouse를 내렸다 올리는 검증도 여기 있다(GOLD-R16). 밀린 건수와 재시작 횟수는 지표로 읽는다([`OBS.md`](OBS.md)). 결과는 `e2e/results/backpressure.json`에 남는다. 2026-12-23의 측정은 최대 밀린 건수 105,000건, 보낸 뒤 밀린 건수가 0으로 돌아오기까지 27.7초, silver 35.5초, gold는 그 뒤 87.7초다. ClickHouse는 43.8초 내려가 있었다.
+- **처리량**: TaskManager의 CPU 상한을 0.5코어로 낮춘 뒤(INFRA-R8) R5의 측정값은 10만 건에 초당 6,056건이다(2026-12-23).
 
 ## 아직 없는 것
 

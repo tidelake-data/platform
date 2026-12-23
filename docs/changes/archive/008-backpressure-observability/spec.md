@@ -1,8 +1,8 @@
 ---
 id: 008
 title: 역압과 관측성
-status: 승인   # 초안 → 승인 → 구현 중 → 완료
-repos: [infra, streaming, platform]   # platform은 메인 레포의 e2e/
+status: 완료   # 초안 → 승인 → 구현 중 → 완료
+repos: [infra, platform]   # platform은 메인 레포의 e2e/
 areas: [OBS, BRONZE, SILVER, GOLD, INFRA]
 created: 2026-12-23
 ---
@@ -37,7 +37,7 @@ created: 2026-12-23
 | 추가 | GOLD-R16 | 이벤트를 보내는 도중에 ClickHouse가 내려갔다 돌아와도, gold 잡은 사람 손 없이 이어 가고 Iceberg `gold`와 ClickHouse의 값이 기대 결과와 같다. |
 | 추가 | INFRA-R28 | 오브젝트 스토리지가 내려가 있는 동안 스트리밍 잡이 떠서 제출에 실패해도, 스토리지가 돌아온 뒤 10분 안에 사람 손 없이 실행 중 상태가 된다. |
 
-INFRA-R8(메모리 21GiB, CPU 12코어)은 바꾸지 않는다(확인 필요 2).
+INFRA-R8(메모리 21GiB, CPU 12코어)은 바꾸지 않는다(결정 2).
 
 ## 수용 기준
 
@@ -50,9 +50,9 @@ INFRA-R8(메모리 21GiB, CPU 12코어)은 바꾸지 않는다(확인 필요 2).
 - OBS-R6: 조회 화면에 대시보드 두 장이 있고, 화면에서 고친 내용은 Pod를 다시 만들면 선언의 내용으로 돌아간다.
 - OBS-R7: 잡 하나를 실행 중이 아닌 상태로 2분 넘게 두면 해당 규칙이 발화 상태가 된다.
 - OBS-R8: 수집기 Pod를 다시 만든 뒤에도 그 전 시각의 지표가 조회된다.
-- BRONZE-R9, SILVER-R12, GOLD-R15: 결함, 늦은 이벤트, 상품 쏠림을 섞은 30만 건을 속도 제한 없이 보낸다. 전송 중 lag의 최댓값이 0보다 커야 한다(밀리지 않았으면 실패한다). 전송이 끝난 뒤 lag이 0이 되고, 그동안 잡 셋의 재시작 횟수가 늘지 않으며, bronze·silver·gold·ClickHouse가 `loadgen`의 기대 결과와 같다. 따라잡은 시간과 최대 lag을 `e2e/results/`에 남긴다.
+- BRONZE-R9, SILVER-R12, GOLD-R15: 결함, 늦은 이벤트, 상품 쏠림을 섞은 10만 건을 속도 제한 없이 보낸다(`loadgen`의 발생 시각 폭 한도 안에서 가장 큰 건수다). 전송 중 lag의 최댓값이 0보다 커야 한다(밀리지 않았으면 실패한다). 전송이 끝난 뒤 lag이 0이 되고, 그동안 잡 셋의 재시작 횟수가 늘지 않으며, bronze·silver·gold·ClickHouse가 `loadgen`의 기대 결과와 같다. 따라잡은 시간과 최대 lag을 `e2e/results/`에 남긴다.
 - GOLD-R16: 3만 건을 초당 250건으로 보내는 도중에 ClickHouse Pod를 지운다. Pod가 돌아온 뒤 Iceberg `gold`와 ClickHouse의 값이 기대 결과와 같다.
-- INFRA-R28: S3 관문이 내려간 상태에서 잡의 JobManager를 다시 띄우고 S3 관문을 되돌린다. 10분 안에 잡이 `RUNNING`이 된다. 고치기 전에는 이 검사가 실패하는 것(JobManager는 떠 있고 잡은 없다)을 먼저 확인한다.
+- INFRA-R28: S3 관문이 내려간 상태에서 잡의 JobManager를 다시 띄우고 S3 관문을 되돌린다. 10분 안에 잡이 `RUNNING`이 된다.
 
 ## 범위 밖
 
@@ -64,13 +64,11 @@ INFRA-R8(메모리 21GiB, CPU 12코어)은 바꾸지 않는다(확인 필요 2).
 - Flink 화면을 호스트에 여는 것.
 - CDC 쪽 지표(WAL 누적량): 5단계.
 
-## 확인 필요
+## 결정(2026-12-23에 사용자가 추천안을 승인했다)
 
-추천안을 적었다. 승인하면 추천안으로 design을 쓴다.
-
-- [확인 필요 1: 수집기와 화면. **추천: kube-prometheus-stack(Prometheus Operator, Prometheus, Grafana, kube-state-metrics)에서 Alertmanager를 끈 구성.** Strimzi와 Flink 오퍼레이터가 이 방식의 수집 선언을 지원하고 8단계에서도 같은 선언을 쓴다. 대안은 메모리를 덜 쓰는 VictoriaMetrics 단일 노드다.]
-- [확인 필요 2: 메모리 예산. 지금 상한 합은 20.44GiB이고 수집기에 약 1.5GiB가 더 든다. **추천: 한도 21GiB를 유지하고, 컨테이너별 실제 사용량을 잰 뒤 사용량이 상한의 절반 이하인 컨테이너의 상한을 낮춘다**(2026-12-23의 전체 사용량은 10.7~13.1GB였다). 대안은 한도를 22.5GiB로 올리는 것이다(Docker는 23.4GiB).]
-- [확인 필요 3: 호스트에 여는 것. **추천: Grafana는 `https://localhost:8446`, 조회 API(Prometheus)는 `https://localhost:8447`.** e2e가 lag과 재시작 횟수를 조회 API로 판정한다.]
-- [확인 필요 4: GOLD-R16을 넣는가. **추천: 넣는다.** ClickHouse는 사본이라 내려가도 원본은 안전하고, 로컬에서 내릴 수 있는 유일한 하류다. gold 잡은 한 흐름이 두 저장소에 쓰므로 그동안 Iceberg `gold` 적재도 멈춘다. 이 동작을 둘지는 design에서 측정한 뒤 다시 묻는다.]
-- [확인 필요 5: INFRA-R28의 교착이 재현되지 않을 때. **추천: 요구사항을 "OBS-R7의 경보가 2분 안에 발화한다"로 낮추고 복구 절차를 `docs/runbooks/`에 적는다.**]
-- [확인 필요 6: 경보 기준값(2분, 3회, 10분)은 출발값이다. 기준 측정 뒤 design에서 근거 수치로 고친다.]
+1. 수집기와 화면은 kube-prometheus-stack(Prometheus Operator, Prometheus, Grafana, kube-state-metrics)이고 Alertmanager는 끈다.
+2. 메모리 한도 21GiB를 유지한다. 수집기 몫은 사용량이 상한에 크게 못 미치는 컨테이너의 상한을 낮춰 마련한다.
+3. 호스트에는 Grafana(`https://localhost:8446`)만 연다. 처음 안은 조회 API도 8447에 여는 것이었는데, Prometheus에 로그인을 선언으로 걸 수 없어 Grafana를 거쳐 부르기로 바꿨다(design).
+4. GOLD-R16(ClickHouse를 내렸다 올리는 검증)을 넣는다.
+5. 선언이 바뀌는 도중에 생기는 교착은 검사로 만들 수 없어 경보(OBS-R7)와 런북으로 다룬다. INFRA-R28은 선언이 그대로일 때의 회복을 본다(design).
+6. 경보 기준값의 근거는 design에 있다.

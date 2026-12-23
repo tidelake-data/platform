@@ -49,8 +49,9 @@ python3 scripts/harness.py check       # 배포 일치, 문서 크기, 예외 �
 ```bash
 (cd repos/infra && ./scripts/up.sh)    # 로컬 클러스터와 전체 구성 요소(약 20분)
 set -a; . repos/infra/.env.local; set +a
-uv run pytest -m "e2e and not recovery" --no-cov e2e   # 끝에서 끝 검증(gold 검증은 JDK 17이나 21이 필요하다)
-uv run pytest -m "e2e and recovery" --no-cov e2e       # 복구 검증
+uv run pytest -m "e2e and not recovery and not backpressure" --no-cov e2e   # 끝에서 끝 검증(JDK 17이나 21이 필요하다)
+uv run pytest -m "e2e and recovery" --no-cov e2e       # 복구 검증(약 12분)
+uv run pytest -m "e2e and backpressure" --no-cov e2e   # 역압 검증
 ```
 
 ## 작업 방식
