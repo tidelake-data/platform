@@ -1,7 +1,7 @@
 ---
 id: 010
 title: CPU 상한의 합을 가용 코어 안으로 묶는다
-status: 구현 중
+status: 완료
 repos: [infra, platform]
 areas: [INFRA]
 created: 2026-12-23
