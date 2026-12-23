@@ -3,7 +3,7 @@
 
 | ID | 요구사항 | 테스트 | 구현 |
 | --- | --- | --- | --- |
-| INFRA-R1 | 명령 하나로 로컬 클러스터와 모든 구성 요소를 띄우고, 명령 하나로 모두 지운다. | `repos/infra/tests/cluster/test_lifecycle.py` | `repos/infra/scripts/down.sh`<br>`repos/infra/scripts/up.sh` |
+| INFRA-R1 | 명령 하나로 로컬 클러스터와 모든 구성 요소를 띄우고, 명령 하나로 모두 지운다. | `repos/infra/tests/cluster/test_lifecycle.py`<br>`repos/infra/tests/static/test_kubeconfig.py` | `repos/infra/scripts/cluster.sh`<br>`repos/infra/scripts/down.sh`<br>`repos/infra/scripts/up.sh` |
 | INFRA-R2 | 띄우는 명령은 모든 구성 요소가 준비되면 성공으로, 제한 시간 안에 준비되지 않으면 실패로 끝난다. | `repos/infra/tests/cluster/test_lifecycle.py` | `repos/infra/scripts/status.sh` |
 | INFRA-R3 | 띄우는 명령을 다시 실행해도 결과가 같다. | `repos/infra/tests/cluster/test_lifecycle.py` | `repos/infra/scripts/images.sh`<br>`repos/infra/scripts/secrets.sh`<br>`repos/infra/scripts/up.sh` |
 | INFRA-R4 | Kafka 토픽은 선언으로 관리하고, 그 이름은 고정한 `contracts` 버전의 토픽 정의와 일치한다. | `repos/infra/tests/static/test_declarations.py` | `repos/infra/platform/kafka/kafka.yaml`<br>`repos/infra/platform/kafka/topics.yaml` |
