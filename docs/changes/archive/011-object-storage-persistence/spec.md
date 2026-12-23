@@ -1,7 +1,7 @@
 ---
 id: 011
 title: 오브젝트 스토리지의 데이터를 영구 볼륨에 둔다
-status: 구현 중
+status: 완료
 repos: [infra, platform]
 areas: [INFRA]
 created: 2026-12-23
