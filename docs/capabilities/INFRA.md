@@ -17,7 +17,7 @@
 | INFRA-R5 | 띄운 뒤 클러스터 밖에서 토픽에 메시지를 보내고 읽을 수 있다. |
 | INFRA-R6 | 스키마 레지스트리의 기본 호환성 수준은 `FULL`이고, `contracts`의 스키마를 등록하고 조회할 수 있다. |
 | INFRA-R7 | 오브젝트 스토리지에 S3 API로 버킷을 만들고 객체를 쓰고 읽을 수 있다. |
-| INFRA-R8 | 모든 컨테이너에 자원 요청과 상한(CPU, 메모리)이 있고, 로컬 환경에서 계속 떠 있는 컨테이너의 메모리 상한 합은 21GiB 이하, CPU 상한 합은 10코어 이하다. |
+| INFRA-R8 | 모든 컨테이너에 자원 요청과 상한(CPU, 메모리)이 있고, 로컬 환경에서 계속 떠 있는 컨테이너의 메모리 상한 합은 21GiB 이하, CPU 상한 합은 12코어 이하다. |
 | INFRA-R9 | 차트와 이미지는 버전(또는 다이제스트)으로 고정한다. |
 | INFRA-R10 | 구성 요소는 Argo CD가 git의 선언에서 반영한다. 스크립트가 직접 적용하는 것은 클러스터 생성, Argo CD 설치, 루트 Application, 로컬 Secret 생성뿐이다. |
 | INFRA-R11 | Kafka, 스키마 레지스트리, S3 API는 TLS 접속만 받는다. |
@@ -36,6 +36,7 @@
 | INFRA-R24 | `up.sh`는 기본으로 Application 전체가 `infra`의 `main` 브랜치를 따라가게 띄운다. `REVISION`을 주면 그 커밋이나 브랜치에 고정한다. |
 | INFRA-R25 | Argo CD는 git을 30초마다 확인한다. 값은 선언에 적는다. |
 | INFRA-R26 | 전부 떠 있는 로컬 클러스터의 노드를 재시작해도 15분 안에 모든 Pod가 준비 상태로 돌아온다. |
+| INFRA-R27 | 오브젝트 스토리지의 데이터는 Pod가 다시 만들어져도 남는다. |
 
 ## 현재 동작
 
@@ -53,8 +54,8 @@
 | 6 | 카탈로그와 이미지 저장소의 초기 설정(계정, 권한, 프로젝트) |
 | 7~9 | 스트리밍 잡 bronze, silver, gold(앞의 잡이 실행 중이어야 넘어간다) |
 
-버전은 `argocd/local/`과 `environments/local/`의 선언에 있다.
-`up.sh`는 따라가는 커밋의 `contracts.lock`으로 스키마를 등록하고(INGEST-R7), `images.yaml`의 잡 이미지가 저장소에 없으면 옆 폴더의 `streaming`에서 빌드해 올린다(JDK, Docker).
+버전은 `argocd/local/`과 `environments/local/`에 있다.
+`up.sh`는 따라가는 커밋의 `contracts.lock`으로 스키마를 등록하고(INGEST-R7), `images.yaml`의 잡 이미지가 저장소에 없으면 옆 폴더의 `streaming`에서 빌드해 올린다.
 
 - **접속점**(호스트 기준, 모두 TLS와 인증 필수. CA는 Kafka만 Strimzi 클러스터 CA, 나머지는 로컬 CA다)
 
@@ -71,16 +72,16 @@
 - **Kafka 사용자**: `loadgen`은 `commerce.behavior.v1`에 쓰기만, `streaming`은 읽기(그룹 `streaming-*`)와 격리 토픽 쓰기, `e2e`는 격리 토픽 읽기(그룹 `e2e-*`), `schema-registry`는 내부 토픽 `_schemas`만.
 - **S3 접근 키와 버킷**: 버킷은 `lakehouse`(테이블), `flink-state`(체크포인트). `polaris`는 `lakehouse`만, `streaming`은 두 버킷, `e2e`는 `lakehouse` 읽기만, `admin`은 전부.
 - **카탈로그 계정**: `streaming`은 카탈로그 `lakehouse`의 내용 관리, `e2e`는 읽기만.
-- **이미지 저장소**: 주소는 호스트와 노드에서 같은 `localhost:8444`다(노드는 `registry-node`가 넘긴다). 프로젝트 `tidelake`는 비공개이고, 계정은 올리는 `robot$tidelake+push`와 받는 `robot$tidelake+pull`이다.
-- **스트리밍 잡**: 차트 `charts/streaming-job`을 같이 쓴다. 상태는 `s3://flink-state/<잡>/`에 두고, 실패한 잡은 오퍼레이터가 다시 띄운다.
-- **ClickHouse**: 클러스터 안의 주소는 `https://clickhouse.clickhouse.svc:8443`이다. 계정 `streaming`은 데이터베이스 `gold`에 테이블 만들기·쓰기·읽기, `e2e`는 `gold` 읽기만. 테이블은 gold 잡이 만든다.
+- **이미지 저장소**: 주소는 호스트와 노드에서 같은 `localhost:8444`다(노드는 `registry-node`가 넘김). 프로젝트 `tidelake`는 비공개이고, 계정은 올리는 `robot$tidelake+push`와 받는 `robot$tidelake+pull`이다.
+- **스트리밍 잡**: 차트 `charts/streaming-job`을 쓴다. 상태는 `s3://flink-state/<잡>/`에 두고, 실패한 잡은 오퍼레이터가 다시 띄운다.
+- **ClickHouse**: 클러스터 안의 주소는 `https://clickhouse.clickhouse.svc:8443`이다. 계정 `streaming`은 데이터베이스 `gold`에 테이블 만들기·쓰기·읽기, `e2e`는 `gold` 읽기만.
 - **토픽**: `commerce.behavior.v1`(파티션 6개, 보존 1일, `LogAppendTime`)과 격리 토픽 `commerce.behavior.dlq.v1`(3개, 7일).
-- **비밀값**: Kafka 비밀번호는 Strimzi가, 나머지는 `scripts/secrets.sh`가 만든다. 호스트용 접속 정보는 `up.sh`가 `.env.local`과 `.local/`에 쓴다(이름은 `.env.example`).
+- **비밀값**: Kafka 비밀번호는 Strimzi가, 나머지는 `scripts/secrets.sh`가 만든다. 호스트용 접속 정보는 `up.sh`가 `.env.local`과 `.local/`에 쓴다.
 - **검사 시점**: 선언만으로 판정하는 것은 매 PR의 `checks`, 나머지는 `cluster` 워크플로(야간, 수동)가 본다. 야간은 잡 셋을 빼서 R16·R23의 클러스터 검사는 수동이다.
 
 ## 아직 없는 것
 
 - 스키마 레지스트리의 역할별 권한: 커뮤니티 판은 인증만 가린다.
 - Polaris 관리 포트의 TLS, Harbor 내장 Redis의 인증: 클러스터 밖으로 열지 않는다.
-- SeaweedFS 내부의 TLS, 외부 비밀 저장소, 스테이징·운영 환경: 스테이징 때 넣는다.
+- SeaweedFS 내부의 TLS, 외부 비밀 저장소, 스테이징 환경: 스테이징 때 넣는다.
 - Kafka 다중 브로커, 관측성: 4단계에서 넣는다.
