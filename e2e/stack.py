@@ -253,21 +253,21 @@ class Stack:
             }
         )
 
-    def dlq_mark(self) -> DlqMark:
-        """지금 격리 토픽의 끝. 이 뒤에 들어온 것만 이번 실행의 격리다."""
+    def watermarks(self, topic: str) -> dict[int, tuple[int, int]]:
+        """토픽의 파티션마다 처음 자리와 다음에 쓸 자리. Describe 권한만으로 읽는다."""
         consumer = self._dlq_consumer()
         try:
-            partitions = consumer.list_topics(DLQ_TOPIC, timeout=15).topics[DLQ_TOPIC].partitions
-            return DlqMark(
-                {
-                    number: consumer.get_watermark_offsets(
-                        TopicPartition(DLQ_TOPIC, number), timeout=15
-                    )[1]
-                    for number in partitions
-                }
-            )
+            partitions = consumer.list_topics(topic, timeout=15).topics[topic].partitions
+            return {
+                number: consumer.get_watermark_offsets(TopicPartition(topic, number), timeout=15)
+                for number in partitions
+            }
         finally:
             consumer.close()
+
+    def dlq_mark(self) -> DlqMark:
+        """지금 격리 토픽의 끝. 이 뒤에 들어온 것만 이번 실행의 격리다."""
+        return DlqMark({number: high for number, (_, high) in self.watermarks(DLQ_TOPIC).items()})
 
     def quarantined_since(
         self, mark: DlqMark, wanted: int, timeout_seconds: float

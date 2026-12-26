@@ -19,8 +19,14 @@ Kafka에 들어온 이벤트를 값의 변경 없이 Iceberg 테이블에 쌓는
 | BRONZE-R7 | 실제 클러스터에서 이벤트를 보내는 도중에 bronze 잡의 Pod가 죽어도, 잡이 다시 뜬 뒤 bronze의 행 수는 보낸 건수 N이고 `event_id`의 집합이 같다. |
 | BRONZE-R9 | 처리 능력보다 빠르게 이벤트가 들어오는 동안 bronze 잡은 재시작하지 않고 체크포인트를 계속 완료하며, 전송이 끝난 뒤 lag이 0으로 돌아오고 bronze의 건수가 보낸 건수와 같다. |
 | BRONZE-R8 | bronze 잡은 자기가 가진 계약보다 새 버전(깨지지 않는 변경)으로 쓴 메시지를 만나도 멈추지 않고, 자기가 아는 필드를 bronze에 적재한다. |
+| BRONZE-R10 | 스트리밍 잡은 CDC 토픽 셋의 변경 레코드를 한 건마다 한 행으로 Iceberg 테이블 `bronze.cdc_<테이블>`에 값의 변경 없이 추가한다. 각 행은 레코드의 필드 전부와 Kafka의 파티션, 오프셋, 기록 시각을 가진다. |
+| BRONZE-R11 | `bronze.cdc_<테이블>`은 원천의 커밋 시각의 날짜(UTC)로 파티션한다. |
+| BRONZE-R12 | 장애가 없을 때, CDC 토픽에 들어온 레코드 N건에 대해 그 토픽의 bronze 행 수는 N이고 (파티션, 오프셋)의 집합이 같다. |
+| BRONZE-R13 | `bronze.cdc_<테이블>`의 행을 기본 키마다 위치 값이 가장 큰 것 하나로 줄이고 동작 종류가 삭제인 것을 빼면, 그 행 집합이 원천 테이블과 같다. |
 
 ## 현재 동작
+
+- **CDC의 bronze**(R10~R13): 잡 `cdc-tables`([`CDC.md`](CDC.md))가 테이블마다 `bronze.cdc_<테이블>`에 추가만 한다. 컬럼은 계약의 필드(시각도 문자열 그대로)에 `source_committed_at`(`source_ts_ms`를 시각 타입으로 옮긴 것, 일 단위 파티션의 기준)과 Kafka의 위치 셋이 붙는다. 커넥터가 다시 보낸 레코드도 한 행으로 남는다. R10, R11은 `streaming`의 미니 클러스터가, R12, R13은 메인의 `e2e/test_cdc_pipeline.py`가 본다. R12는 토픽의 처음과 끝 오프셋 사이를 bronze와 대조한다. 아래 항목은 이벤트의 bronze다.
 
 - **잡**: `repos/streaming/jobs/bronze-behavior`(Flink 2.3.1, Java 17). Kafka에서 메시지를 바이트로 읽어 잡 안에서 해독하고(스키마 레지스트리는 조회만 한다) Iceberg `FlinkSink`로 추가만 한다.
   테이블이 없으면 만든다. 체크포인트마다 커밋하므로 체크포인트 간격(기본 10초)만큼 늦게 보인다.
