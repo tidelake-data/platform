@@ -1,14 +1,25 @@
-"""e2e가 원천과 silver의 상품을 비교할 때 쓰는 순수 로직(e2e/cdc.py)의 검증. 스택 없이 돈다."""
+"""e2e가 원천, bronze, silver를 비교할 때 쓰는 순수 로직(e2e/cdc.py)의 검증. 스택 없이 돈다."""
 
 from pathlib import Path
 
 import pytest
 
-from e2e.cdc import SourceTable, by_key, difference, parse_report, source_table
+from e2e.cdc import (
+    Counts,
+    SourceTable,
+    by_key,
+    difference,
+    latest_query,
+    parse_report,
+    position_gap,
+    positions_between,
+    source_table,
+)
 
 PRODUCTS = SourceTable(
     schema="public",
     name="products",
+    topic="commerce.cdc.products.v1",
     key="product_id",
     columns=("product_id", "price", "updated_at"),
     times=frozenset({"updated_at"}),
@@ -33,15 +44,21 @@ columns = [
         encoding="utf-8",
     )
 
-    table = source_table(tmp_path, "shop.sales.items")
+    table = source_table("shop.sales.items", tmp_path)
 
     assert table == SourceTable(
         schema="sales",
         name="items",
+        topic="shop.cdc.items.v1",
         key="item_id",
         columns=("item_id", "changed_at"),
         times=frozenset({"changed_at"}),
     )
+
+
+def test_a_source_table_names_its_bronze_and_silver_tables() -> None:
+    assert PRODUCTS.bronze == "lakehouse.bronze.cdc_products"
+    assert PRODUCTS.silver == "lakehouse.silver.products"
 
 
 def test_by_key_keeps_only_the_contract_columns() -> None:
@@ -82,14 +99,55 @@ def test_cdc_r10_a_different_update_time_is_a_changed_row() -> None:
     assert difference(source, silver).changed == ("p1",)
 
 
-def test_parse_report_reads_the_counts() -> None:
-    result = parse_report(0, "inserted=3 updated=6 deleted=1\n", "")
+def test_parse_report_reads_the_counts_of_each_table() -> None:
+    result = parse_report(
+        0,
+        "products inserted=3 updated=6 deleted=1\norders inserted=5 updated=4 deleted=1\n",
+        "",
+    )
 
-    assert (result.inserted, result.updated, result.deleted, result.total) == (3, 6, 1, 10)
+    assert result.of("products") == Counts(inserted=3, updated=6, deleted=1)
+    assert result.of("orders").total == 10
 
 
 def test_parse_report_without_a_result_line_counts_nothing() -> None:
     result = parse_report(1, "", "connection refused")
 
-    assert (result.exit_code, result.total) == (1, 0)
+    assert (result.exit_code, result.of("products").total) == (1, 0)
     assert "connection refused" in result.output
+
+
+def test_bronze_r12_positions_cover_every_offset_before_the_end() -> None:
+    """[BRONZE-R12] 끝 자리는 다음에 쓸 자리이므로 빼고, 빈 파티션에는 자리가 없다."""
+    found = positions_between({0: (0, 2), 1: (5, 6), 2: (0, 0)})
+
+    assert found == frozenset({(0, 0), (0, 1), (1, 5)})
+
+
+def test_bronze_r12_equal_positions_leave_no_gap() -> None:
+    """[BRONZE-R12] 자리의 집합과 건수가 같으면 어긋남이 없다."""
+    topic = frozenset({(0, 0), (0, 1), (1, 0)})
+
+    assert position_gap(topic, [(1, 0), (0, 1), (0, 0)]) == ""
+
+
+def test_bronze_r12_gap_names_missing_extra_and_duplicated_rows() -> None:
+    """[BRONZE-R12] 빠진 자리, 토픽에 없는 자리, 두 번 들어간 행을 따로 센다."""
+    topic = frozenset({(0, 0), (0, 1)})
+
+    gap = position_gap(topic, [(0, 0), (0, 0), (2, 9)])
+
+    assert "빠진 자리 1건 [(0, 1)]" in gap
+    assert "토픽에 없는 자리 1건 [(2, 9)]" in gap
+    assert "중복 1행" in gap
+
+
+def test_bronze_r13_latest_query_keeps_one_live_row_per_key() -> None:
+    """[BRONZE-R13] 키마다 가장 뒤의 변경 하나를 고르고 삭제를 뺀다. 시각은 마이크로초로 읽는다."""
+    query = latest_query(PRODUCTS)
+
+    assert "PARTITION BY product_id" in query
+    assert "ORDER BY coalesce(source_lsn, 0) DESC, kafka_offset DESC" in query
+    assert "recency = 1 AND op <> 'd'" in query
+    assert "unix_micros(CAST(updated_at AS TIMESTAMP)) AS updated_at" in query
+    assert "FROM lakehouse.bronze.cdc_products" in query

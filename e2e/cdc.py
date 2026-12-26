@@ -1,7 +1,7 @@
-"""원천 테이블과 silver의 상품 행을 읽고 비교하는 도구.
+"""원천 테이블과 그 변경이 쌓인 Iceberg 테이블(bronze, silver)을 읽고 비교하는 도구.
 
-컬럼은 계약의 원천 테이블 정의(sources.toml)에서 읽는다. 두 저장소의 행을 같은 모양으로
-맞춘 뒤 행 단위로 비교한다. 시각은 두 쪽 모두 마이크로초 단위의 정수로 읽는다.
+테이블과 컬럼은 계약의 원천 테이블 정의(sources.toml)에서 읽는다. 저장소마다 읽은 행을 같은
+모양으로 맞춘 뒤 행 단위로 비교한다. 시각은 어느 쪽이든 마이크로초 단위의 정수로 읽는다.
 """
 
 import re
@@ -17,29 +17,45 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS = ROOT / "repos" / "contracts"
-SOURCE = "commerce.public.products"
-SILVER = "lakehouse.silver.products"
-REPORT = re.compile(r"^inserted=(\d+) updated=(\d+) deleted=(\d+)$", re.MULTILINE)
+CATALOG = "lakehouse"
+# 주문이 회원과 상품을 가리키므로 loadgen도 이 순서로 만든다.
+SOURCES = (
+    "commerce.public.products",
+    "commerce.public.customers",
+    "commerce.public.orders",
+)
+REPORT = re.compile(r"^(\w+) inserted=(\d+) updated=(\d+) deleted=(\d+)$", re.MULTILINE)
 TIME_TYPES = frozenset({"timestamptz"})
 
 Row = dict[str, int | str | None]
 Rows = dict[str, Row]
+Position = tuple[int, int]
+"""Kafka에서 레코드 하나의 자리. (파티션, 오프셋)이다."""
 
 
 @dataclass(frozen=True, slots=True)
 class SourceTable:
-    """계약이 정한 원천 테이블 하나."""
+    """계약이 정한 원천 테이블 하나와 그 변경이 가는 곳."""
 
     schema: str
     name: str
+    topic: str
     key: str
     columns: tuple[str, ...]
     times: frozenset[str]
 
+    @property
+    def bronze(self) -> str:
+        return f"{CATALOG}.bronze.cdc_{self.name}"
+
+    @property
+    def silver(self) -> str:
+        return f"{CATALOG}.silver.{self.name}"
+
 
 @dataclass(frozen=True, slots=True)
 class Difference:
-    """원천을 기준으로 본 silver의 어긋남. 값은 상품 번호다."""
+    """원천을 기준으로 본 어긋남. 값은 기본 키다."""
 
     missing: tuple[str, ...]
     extra: tuple[str, ...]
@@ -58,20 +74,31 @@ class Difference:
 
 
 @dataclass(frozen=True, slots=True)
-class ChangeResult:
-    exit_code: int
-    inserted: int
-    updated: int
-    deleted: int
-    output: str
+class Counts:
+    """테이블 하나에 만든 변경의 건수."""
+
+    inserted: int = 0
+    updated: int = 0
+    deleted: int = 0
 
     @property
     def total(self) -> int:
         return self.inserted + self.updated + self.deleted
 
 
-def source_table(contracts: Path = CONTRACTS, source: str = SOURCE) -> SourceTable:
-    """계약에서 원천 테이블의 컬럼과 기본 키를 읽는다."""
+@dataclass(frozen=True, slots=True)
+class ChangeResult:
+    exit_code: int
+    tables: Mapping[str, Counts]
+    output: str
+
+    def of(self, table: str) -> Counts:
+        """그 테이블의 건수. 결과 줄이 없으면 0이고 호출한 쪽이 건수로 판정한다."""
+        return self.tables.get(table, Counts())
+
+
+def source_table(source: str, contracts: Path = CONTRACTS) -> SourceTable:
+    """계약에서 원천 테이블의 토픽, 컬럼, 기본 키를 읽는다."""
     with (contracts / "sources.toml").open("rb") as file:
         definition = tomllib.load(file)["sources"][source]
     _, schema, name = source.split(".")
@@ -80,6 +107,7 @@ def source_table(contracts: Path = CONTRACTS, source: str = SOURCE) -> SourceTab
     return SourceTable(
         schema=schema,
         name=name,
+        topic=definition["topic"],
         key=key,
         columns=tuple(column["name"] for column in columns),
         times=frozenset(column["name"] for column in columns if column["type"] in TIME_TYPES),
@@ -97,25 +125,76 @@ def by_key(table: SourceTable, rows: Iterable[Mapping[str, int | str | None]]) -
     return found
 
 
-def difference(source: Rows, silver: Rows) -> Difference:
-    """[CDC-R10] 원천에만 있는 행, silver에만 있는 행, 값이 다른 행."""
+def difference(source: Rows, other: Rows) -> Difference:
+    """[CDC-R10] [BRONZE-R13] 원천에만 있는 행, 다른 쪽에만 있는 행, 값이 다른 행."""
     return Difference(
-        missing=tuple(sorted(source.keys() - silver.keys())),
-        extra=tuple(sorted(silver.keys() - source.keys())),
-        changed=tuple(sorted(k for k in source.keys() & silver.keys() if source[k] != silver[k])),
+        missing=tuple(sorted(source.keys() - other.keys())),
+        extra=tuple(sorted(other.keys() - source.keys())),
+        changed=tuple(sorted(k for k in source.keys() & other.keys() if source[k] != other[k])),
     )
 
 
 def parse_report(exit_code: int, stdout: str, stderr: str) -> ChangeResult:
-    """loadgen의 결과 줄을 읽는다. 줄이 없으면 건수는 0이고 호출한 쪽이 종료 코드로 판정한다."""
-    match = REPORT.search(stdout)
-    inserted, updated, deleted = (int(n) for n in match.groups()) if match else (0, 0, 0)
-    return ChangeResult(exit_code, inserted, updated, deleted, stdout + stderr)
+    """loadgen이 테이블마다 한 줄씩 내는 결과를 읽는다."""
+    tables = {
+        name: Counts(int(inserted), int(updated), int(deleted))
+        for name, inserted, updated, deleted in REPORT.findall(stdout)
+    }
+    return ChangeResult(exit_code, tables, stdout + stderr)
+
+
+def positions_between(watermarks: Mapping[int, tuple[int, int]]) -> frozenset[Position]:
+    """[BRONZE-R12] 파티션마다 처음과 끝 사이에 있는 레코드의 자리. 끝은 다음에 쓸 자리다.
+
+    변경 토픽에는 트랜잭션 표식이 없고, 쓰는 중인 세그먼트는 압축되지 않아 자리가 비지 않는다.
+    """
+    return frozenset(
+        (partition, offset)
+        for partition, (low, high) in watermarks.items()
+        for offset in range(low, high)
+    )
+
+
+def position_gap(topic: frozenset[Position], bronze: Iterable[Position]) -> str:
+    """[BRONZE-R12] 토픽과 bronze의 자리가 어긋난 내용. 같으면 빈 문자열이다.
+
+    bronze를 목록으로 받아 같은 자리가 두 번 들어간 것(중복 행)도 가린다.
+    """
+    rows = list(bronze)
+    found = frozenset(rows)
+    missing = sorted(topic - found)
+    extra = sorted(found - topic)
+    duplicated = len(rows) - len(found)
+    if not (missing or extra or duplicated):
+        return ""
+    return (
+        f"토픽 {len(topic)}건, bronze {len(rows)}행: 빠진 자리 {len(missing)}건 {missing[:5]}, "
+        f"토픽에 없는 자리 {len(extra)}건 {extra[:5]}, 중복 {duplicated}행"
+    )
+
+
+def latest_query(table: SourceTable) -> str:
+    """[BRONZE-R13] bronze의 행을 키마다 가장 뒤의 변경 하나로 줄이고 삭제를 빼는 조회.
+
+    한 키의 변경은 한 파티션에 있으므로 오프셋이 순서다. 잡이 silver를 고를 때와 같이 원천의
+    위치(source_lsn)를 먼저 본다. bronze는 시각을 문자열 그대로 두므로 여기서 시각으로 바꾼다.
+    """
+    select = ", ".join(
+        f"unix_micros(CAST({column} AS TIMESTAMP)) AS {column}" if column in table.times else column
+        for column in table.columns
+    )
+    # 이름은 계약에서 읽은 것이다.
+    return (
+        f"SELECT {select} FROM ("  # noqa: S608
+        f"SELECT *, row_number() OVER (PARTITION BY {table.key} "
+        "ORDER BY coalesce(source_lsn, 0) DESC, kafka_offset DESC) AS recency "
+        f"FROM {table.bronze}) WHERE recency = 1 AND op <> 'd'"
+    )
 
 
 def make_changes(env: Mapping[str, str], count: int, seed: int, prefix: str) -> ChangeResult:
-    """loadgen 계정으로 원천 테이블에 삽입, 수정, 삭제를 만든다. 끝나면 모두 커밋된 것이다."""
-    command = ["uv", "run", "--quiet", "python", "-m", "tidelake_loadgen.products"]
+    """loadgen 계정으로 원천 테이블마다 count건의 변경을 만든다. 끝나면 모두 커밋된 것이다."""
+    command = ["uv", "run", "--quiet", "python", "-m", "tidelake_loadgen.commerce"]
     command += ["--count", str(count), "--seed", str(seed), "--id-prefix", prefix]
     done = subprocess.run(  # noqa: S603  # 테스트가 정한 고정 명령과 숫자·접두사 인자만 넘긴다
         command,
@@ -162,12 +241,28 @@ def source_rows(env: Mapping[str, str], table: SourceTable) -> Rows:
 
 def silver_rows(spark: "SparkSession", table: SourceTable) -> Rows:
     """Iceberg silver의 행. 삭제 파일을 반영한 값이다. 테이블이 아직 없으면 비어 있다."""
-    if not spark.catalog.tableExists(SILVER):
+    if not spark.catalog.tableExists(table.silver):
         return {}
     select = ", ".join(
         f"unix_micros({column}) AS {column}" if column in table.times else column
         for column in table.columns
     )
     # 이름은 계약에서 읽은 것이다.
-    found = spark.sql(f"SELECT {select} FROM {SILVER}").collect()  # noqa: S608
+    found = spark.sql(f"SELECT {select} FROM {table.silver}").collect()  # noqa: S608
     return by_key(table, (row.asDict() for row in found))
+
+
+def bronze_positions(spark: "SparkSession", table: SourceTable) -> list[Position]:
+    """bronze의 행마다 적힌 Kafka의 자리. 테이블이 아직 없으면 비어 있다."""
+    if not spark.catalog.tableExists(table.bronze):
+        return []
+    # 이름은 계약에서 읽은 것이다.
+    found = spark.sql(f"SELECT kafka_partition, kafka_offset FROM {table.bronze}").collect()  # noqa: S608
+    return [(row["kafka_partition"], row["kafka_offset"]) for row in found]
+
+
+def latest_bronze_rows(spark: "SparkSession", table: SourceTable) -> Rows:
+    """[BRONZE-R13] bronze만으로 다시 만든 테이블의 지금 행."""
+    if not spark.catalog.tableExists(table.bronze):
+        return {}
+    return by_key(table, (row.asDict() for row in spark.sql(latest_query(table)).collect()))

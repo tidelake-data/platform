@@ -1,11 +1,11 @@
 # 진행 상태
 
-마지막 갱신: 2026-12-24. 이 파일은 덮어쓴다(50줄 이내). 결정의 이유는 `docs/adr/`에 둔다.
+마지막 갱신: 2026-12-26. 이 파일은 덮어쓴다(50줄 이내). 결정의 이유는 `docs/adr/`에 둔다.
 목표와 단계별 완료 기준, 다룰 문제는 `docs/ROADMAP.md`에 있다.
 
 ## 지금 단계
 
-**5단계(CDC 한 줄 관통, 변경 012)가 끝났다.** 상품 테이블(`products`)의 삽입·수정·삭제가 PostgreSQL → Debezium → Kafka → Flink → Iceberg `silver.products`로 간다. 2026-12-24에 새로 만든 클러스터에서 `infra`의 클러스터 테스트 97건과 메인 `e2e/` 8건이 통과했다. CDC는 변경 10,000건 뒤 silver가 원천과 행 단위로 일치했고, 일치까지 9.8초(잡 재배포 직후에는 44.1초)였다. 로컬 클러스터는 꺼 두었다. 다음은 6단계(CDC 완성과 스트림 결합)다.
+**6단계의 첫째 변경(013: 주문·회원 테이블과 CDC의 bronze)이 끝났다.** 원천 테이블 셋(`products`, `customers`, `orders`)의 삽입·수정·삭제가 PostgreSQL → Debezium → Kafka → Flink 잡 `cdc-tables` → Iceberg `bronze.cdc_<테이블>`(이력)과 `silver.<테이블>`(현재 값)로 간다. 2026-12-26에 새로 만든 클러스터에서 `infra`의 클러스터 테스트 105건과 메인 `e2e/` 14건이 통과했다. 테이블마다 변경 10,000건 뒤 silver 셋이 원천과 행 단위로 일치했고(64.5~67.0초), bronze는 토픽과 건수·위치가 같았으며 bronze만으로 원천 테이블을 다시 만들 수 있었다. 로컬 클러스터는 꺼 두었다. 다음은 6단계의 둘째 변경(이벤트에 상품 정보 붙이기)이다.
 
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@
 | 3 | 이벤트 한 줄 관통: `loadgen` → Kafka → Flink → Iceberg bronze | 완료(10만 건 일치, 첫 처리량 초당 15,696건) |
 | 4 | 이벤트 완성: silver(변경 004) → gold·ClickHouse(005) → 견고성(006) → 역압·관측성(008) | 완료 |
 | 5 | CDC 한 줄 관통(변경 012) | 완료(1만 건 일치) |
-| 6 | CDC 완성과 스트림 결합 | 대기 |
+| 6 | CDC 완성과 스트림 결합 | 진행 중(셋 중 첫째 변경 013 완료) |
 | 7 | `batch`: 백필, 병합, 컴팩션, Airflow | 대기 |
 | 8 | 클라우드 부하 테스트 | 대기 |
 | 9 | `backend`, `frontend` | 대기 |
@@ -24,10 +24,10 @@
 | 레포 | 내용 | CI | `main` 보호 |
 | --- | --- | --- | --- |
 | `platform`(메인) | 하네스, 문서 | 있음 | 있음 |
-| `contracts` | 행동 이벤트, 격리 레코드, gold 테이블 셋, 상품 변경 레코드와 원천 테이블 정의의 계약 0.4.0 | 있음 | 있음 |
+| `contracts` | 행동 이벤트, 격리 레코드, gold 테이블 셋, 원천 테이블 셋의 정의와 변경 레코드의 계약 0.5.0 | 있음 | 있음 |
 | `infra` | 로컬 플랫폼, 카탈로그, Flink 오퍼레이터, 격리 토픽, ClickHouse, 이미지 저장소, 잡 셋 배포, 지표 수집기와 조회 화면, 원천 DB와 Debezium 커넥터(INFRA-R1~R28, OBS-R1~R8, CDC) | 있음(`checks`, 야간 `cluster`) | 있음 |
-| `loadgen` | 행동 이벤트 생성기, 결함 주입, 쏠림과 늦은 이벤트, gold 기대 값, 원천 DB의 상품 변경 생성 | 있음 | 있음 |
-| `streaming` | Flink 잡 `bronze-behavior`, `silver-behavior`, `gold-behavior`, `silver-products` | 있음(`checks`, self-hosted 러너의 `image`) | 있음 |
+| `loadgen` | 행동 이벤트 생성기, 결함 주입, 쏠림과 늦은 이벤트, gold 기대 값, 원천 DB 테이블 셋의 변경 생성 | 있음 | 있음 |
+| `streaming` | Flink 잡 `bronze-behavior`, `silver-behavior`, `gold-behavior`, `cdc-tables` | 있음(`checks`, self-hosted 러너의 `image`) | 있음 |
 | `batch`, `backend`, `frontend` | 비어 있음 | 없음 | 없음 |
 
 이미지 빌드 러너는 이 Mac의 `~/actions-runner-tidelake`에 있고 `streaming` 레포에만 등록돼 있다(ADR-0010). 자동으로 뜨지 않는다. `./run.sh`로 켠다. 꺼져 있거나 클러스터가 내려가 있으면 `streaming`의 `image` 워크플로가 실패하고, 그 커밋의 이미지는 `infra`의 `up.sh`가 필요할 때 채운다. 클러스터를 새로 만들면 로컬 CA와 계정의 비밀값이 바뀌고 접속 정보는 `repos/infra/.env.local`에 다시 쓰인다.
@@ -43,7 +43,7 @@
 
 ## 다음 할 일
 
-1. 6단계(CDC 완성과 스트림 결합)의 spec을 쓴다: 주문·회원 테이블, 이벤트에 상품 정보 붙이기, CDC의 bronze, 해독 실패의 격리, 커넥터 중단과 WAL 누적의 감시.
+1. 6단계의 둘째 변경(이벤트에 상품 정보를 붙이는 스트림 결합, 주문을 쓰는 gold 지표)의 spec을 쓴다. 셋째는 해독 실패의 격리와 커넥터 중단·WAL 누적의 감시다. 변경 013에서 남은 것: `cdc-tables` 잡이 뜬 직후의 첫 e2e는 일치까지 298초로 기준(300초)에 가깝다(두 번째부터 64.5~67.0초). 상태 파일을 처음 오브젝트 스토리지에 쓰는 체크포인트 하나가 282초 걸렸고 원인은 확인하지 못했다. `infra`의 클러스터 테스트도 기동 직후에는 응답 시간 초과로 1~2건이 실패할 수 있다(세 번째 실행에서 전부 통과).
 2. 3단계가 끝났으므로 하네스가 작업 속도를 막는지 점검하고 조정한다(ADR-0003, `docs/ROADMAP.md`). 현재 동작 문서 셋(INFRA, INGEST, GOLD)이 상한 8000바이트에 닿아 있어 다음 요구사항을 더하려면 영역을 나눠야 한다.
 3. 확인하지 못한 것: Argo CD가 `ServiceMonitor`의 `metricRelabelings`만 바뀐 커밋을 차이 없음으로 판정했다(2026-12-23, 변경 008의 design). 선언이 바뀌는 도중에 오브젝트 스토리지가 내려가 생기는 잡의 교착은 런북(`docs/runbooks/streaming-job-not-running.md`)의 절차를 실제로 써 보지 못했다.
 
