@@ -77,6 +77,24 @@ def test_every_python_repo_declares_a_coverage_floor() -> None:
             assert repo.get("coverage_min", 0) >= PYTHON_REPO_COVERAGE_MIN, name
 
 
+def test_batch_repo_gets_spark_rules_and_its_own_floor() -> None:
+    batch = CONFIG["repos"]["batch"]
+    assert {"python", "spark"} <= set(batch["stacks"])
+    assert batch["coverage_min"] >= 90
+    spark = CONFIG["sync"]["stacks"]["spark"]
+    assert any(entry.endswith("=> .claude/rules/batch.md") for entry in spark)
+
+
+def test_batch_ci_installs_jdk_and_runs_every_floor_check() -> None:
+    workflow = (ROOT / "harness/repos/batch/checks.yml").read_text(encoding="utf-8")
+    # 통합 테스트가 로컬 Spark를 띄운다. JDK가 없으면 테스트가 돌지 못한다.
+    assert "actions/setup-java@" in workflow
+    assert 'java-version: "21"' in workflow
+    for step in ("ruff format --check", "ruff check", "mypy", "lint-imports", "pytest"):
+        assert step in workflow, f"batch CI에서 검사가 빠졌다: {step}"
+    assert "continue-on-error" not in workflow
+
+
 def test_ci_runs_every_floor_check() -> None:
     workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
     for step in ("ruff format --check", "ruff check", "mypy", "pytest", "harness.py check"):
