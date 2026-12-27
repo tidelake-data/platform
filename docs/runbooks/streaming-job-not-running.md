@@ -14,6 +14,7 @@ kubectl logs -n flink deploy/flink-kubernetes-operator --tail=50 | grep <잡 이
 | --- | --- | --- |
 | JobManager Pod가 재시작을 반복한다 | 잡의 파일이나 상태를 읽지 못한다 | 2번 |
 | JobManager Pod는 떠 있고 잡 상태가 `FAILED`나 `RECONCILING`에 머문다. 오퍼레이터 로그에 `checkpoint information is not available for executing the upgrade, waiting for upgradeable state`가 반복된다 | 교착 | 3번 |
+| JobManager Pod는 떠 있고 TaskManager가 없다. 잡 상태가 `RECONCILING`에 머물고 이벤트에 `Job Not Found`가 반복된다. 오퍼레이터 로그는 `Resource fully reconciled, nothing to do`다 | 잡이 사라졌다 | 3번 |
 | Pod가 `ImagePullBackOff`다 | 이미지가 저장소에 없다 | `infra`의 `./scripts/up.sh`를 다시 실행한다(없는 이미지를 채운다) |
 
 ## 2. 의존하는 것이 떠 있는지 본다
@@ -37,6 +38,7 @@ kubectl get applications -n argocd
 
    ```bash
    set -a; . repos/infra/.env.local; set +a
+   export AWS_ACCESS_KEY_ID="$S3_STREAMING_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$S3_STREAMING_SECRET_KEY" AWS_REGION=us-east-1
    aws s3 ls --endpoint-url "$S3_ENDPOINT" --ca-bundle "$LOCAL_CA_FILE" \
      --recursive s3://flink-state/<잡 이름>/checkpoints/ | grep _metadata | sort -k1,2 | tail -3
    ```
@@ -52,7 +54,14 @@ kubectl get applications -n argocd
 3. 잡이 `RUNNING`이 되면 결과를 대조한다. bronze는 보낸 건수와 행 수, silver와 gold는 `e2e`의 대조와 같은 방식으로 본다.
 4. `redeploy`는 그대로 둬도 다시 실행되지 않는다(번호가 바뀔 때만 실행된다). 다음 정리 때 지운다.
 
-이 절차는 Flink 오퍼레이터 문서의 수동 복구 방법(`savepointRedeployNonce`)을 선언으로 옮긴 것이다. 차트가 값을 선언으로 바꾸는 것은 정적 검사가 보지만, 교착 상태에서 실제로 풀리는지는 2026-12-23 기준으로 해 보지 않았다. 교착을 다시 만나면 이 절차를 쓰고 결과를 여기에 적는다.
+이 절차는 Flink 오퍼레이터 문서의 수동 복구 방법(`savepointRedeployNonce`)을 선언으로 옮긴 것이다.
+
+**잡이 사라진 경우**: 노드 컨테이너를 껐다 켜면 JobManager가 카탈로그보다 먼저 떠서 main이 연결 거부로 실패한다. 잡이 실패로 끝나면 고가용성 상태(잡 그래프와 체크포인트 위치)가 지워지고, 다음에 뜰 때 이어 갈 잡이 없다. 체크포인트 파일은 남아 있으므로 같은 절차로 복구한다.
+
+**쓴 기록(2026-12-27)**: 사라진 잡 셋(`bronze-behavior`, `silver-behavior`, `gold-behavior`)에 이 절차를 썼다. `silver-behavior`는 `nonce: 1`에서 돌아왔다. 나머지 둘은 잡 셋이 잡 파일을 함께 올리는 동안 S3 게이트웨이(256Mi)가 메모리 부족으로 5번 죽어 `Could not upload job files`로 다시 실패했다. 게이트웨이를 512Mi로 올린 뒤 `nonce: 2`에서 둘 다 `RUNNING`이 됐다. 선언을 머지한 뒤 `RUNNING`까지 5~10분 걸렸다. 2026-12-23의 교착 상태에서는 아직 써 보지 않았다.
+
+- 실패하면 번호를 올려 다시 실행한다. 같은 번호로는 다시 실행되지 않는다.
+- 잡 여럿을 함께 다시 띄우면 잡 파일(약 200MB씩)이 오브젝트 스토리지에 몰린다. `kubectl get pods -n storage`로 재시작이 없는지 보고, 있으면 한 잡씩 한다.
 
 ## 하지 않는 것
 
