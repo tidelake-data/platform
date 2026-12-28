@@ -52,8 +52,17 @@ files = [
   "harness/repos/streaming/lefthook.yml => lefthook.yml",
 ]
 
+[repos.batch]
+url = "https://github.com/tidelake-data/batch.git"
+# spark는 Spark 잡과 Airflow DAG의 구조 규칙(batch.md)을 배포한다.
+stacks = ["python", "spark"]
+coverage_min = 90
+files = [
+  "harness/repos/batch/checks.yml => .github/workflows/checks.yml",
+  "harness/repos/batch/lefthook.yml => lefthook.yml",
+]
+
 # 아직 만들지 않은 레포는 만들 때 추가한다:
-# batch ["python", "spark"],
 # backend ["java", "spring"], frontend ["typescript"]
 
 # 메인 레포의 파일을 하위 레포에 복사한다. `원본 => 대상`이면 경로가 다르고, 아니면 같은 경로다.

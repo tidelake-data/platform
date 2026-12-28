@@ -12,7 +12,7 @@
 | `repos/contracts/` | Avro 스키마, 토픽 정의, 계약 검사 도구 | 있음 |
 | `repos/loadgen/` | 부하 생성기 (Python) | 있음 |
 | `repos/streaming/` | Flink 잡 (Java, Spring 없음) | 있음 |
-| `repos/batch/` | Spark 잡, Airflow DAG (Python) | 예정 |
+| `repos/batch/` | Spark 잡, Airflow DAG (Python) | 있음 |
 | `repos/backend/` | 운영 API (Java, Spring Boot). MSA, 외부 접근은 `api-gateway`로만 | 예정 |
 | `repos/frontend/` | 운영 대시보드 (TypeScript) | 예정 |
 | `repos/infra/` | Helm, Argo CD, 로컬 클러스터(Terraform, Debezium 설정은 예정) | 있음 |
@@ -31,6 +31,7 @@
 | 진행 중인 변경의 spec, design | `docs/changes/NNN-<slug>/` (한 레포 안의 변경도 여기에 둔다) |
 | 진행 중인 변경의 tasks | 작업하는 레포의 `docs/changes/NNN-<slug>/tasks.md` (끝나면 삭제) |
 | 끝난 변경의 spec, design | `docs/changes/archive/` (평소에는 읽지 않는다) |
+| 전체 아키텍처 그림(데이터 흐름, 운영 기반) | `docs/ARCHITECTURE.md` |
 | 아키텍처 결정 | `docs/adr/` |
 | 목표, 단계, 다룰 문제 | `docs/ROADMAP.md` |
 | 품질 기준과 예외 규칙 | `CONSTRAINTS.md` |

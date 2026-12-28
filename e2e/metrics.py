@@ -13,8 +13,9 @@ from dataclasses import dataclass, field
 import httpx
 
 QUERY_PATH = "/api/datasources/proxy/uid/prometheus/api/v1/query"
-# 밀린 건수는 bronze 잡의 컨슈머 그룹에만 있다(silver와 gold는 Iceberg를 읽는다).
-LAG = "sum(kafka_consumergroup_lag)"
+# bronze 잡의 컨슈머 그룹만 본다(silver와 gold는 Iceberg를 읽는다). 그룹을 고르지 않으면 infra의
+# 클러스터 테스트가 남긴 streaming-test-* 그룹의 밀린 건수가 더해져 0으로 돌아오지 않는다.
+LAG = 'sum(kafka_consumergroup_lag{consumergroup="streaming-bronze-behavior"})'
 RESTARTS = "sum by (app) (flink_jobmanager_job_numRestarts)"
 BACKPRESSURE = "max by (app) (flink_taskmanager_job_task_backPressuredTimeMsPerSecond) / 1000"
 SAMPLE_SECONDS = 5
@@ -34,7 +35,7 @@ def query(env: Mapping[str, str], expression: str) -> list[tuple[dict[str, str],
 
 
 def lag(env: Mapping[str, str]) -> float | None:
-    """컨슈머 그룹 전체의 밀린 건수. 지표가 아직 없으면 None이다."""
+    """bronze 잡 컨슈머 그룹의 밀린 건수. 지표가 아직 없으면 None이다."""
     found = query(env, LAG)
     return found[0][1] if found else None
 

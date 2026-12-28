@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from e2e.gold import GoldTable, by_key, gold_tables, merged
+from e2e.gold import GoldTable, by_key, contract_tables, gold_tables, merged
 
 SESSIONS = GoldTable(
     name="gold.session_funnel",
@@ -90,3 +90,40 @@ def test_by_key_indexes_rows_by_the_table_key() -> None:
     row = session(1, 100, 100, None)
 
     assert by_key(SESSIONS, [row]) == {("s1",): row}
+
+
+def _contract_with_two_tables(folder: Path) -> Path:
+    schema = {
+        "type": "record",
+        "name": "Count",
+        "fields": [
+            {"name": "k", "type": "string"},
+            {"name": "event_count", "type": "long"},
+            {"name": "emitted_at", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+        ],
+    }
+    (folder / "Count.avsc").write_text(json.dumps(schema), encoding="utf-8")
+    (folder / "tables.toml").write_text(
+        '[tables."gold.counts"]\nschema = "Count.avsc"\nkey = ["k"]\n\n'
+        '[tables."gold.shrinking"]\nschema = "Count.avsc"\nkey = ["k"]\nversion = "emitted_at"\n',
+        encoding="utf-8",
+    )
+    return folder
+
+
+def test_contract_tables_reads_the_version_column_with_event_count_as_default(
+    tmp_path: Path,
+) -> None:
+    found = contract_tables(_contract_with_two_tables(tmp_path))
+
+    assert [(table.name, version) for table, version in found] == [
+        ("gold.counts", "event_count"),
+        ("gold.shrinking", "emitted_at"),
+    ]
+
+
+def test_gold_tables_leaves_out_tables_whose_version_is_not_event_count(tmp_path: Path) -> None:
+    """건수가 줄 수 있는 테이블(버전이 emitted_at)은 더하기로 합치는 기존 대조에서 뺀다."""
+    found = gold_tables(_contract_with_two_tables(tmp_path))
+
+    assert [table.name for table in found] == ["gold.counts"]

@@ -9,7 +9,7 @@ import os
 import re
 import subprocess
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BRONZE = "bronze.behavior_events"
 SILVER = "silver.behavior_events"
 DLQ_TOPIC = "commerce.behavior.dlq.v1"
+# 변경 레코드의 격리 토픽. 스키마는 행동 이벤트의 격리와 같다(spec 015).
+CDC_DLQ_TOPIC = "commerce.cdc.dlq.v1"
 DLQ_SCHEMA = ROOT / "repos/contracts/schemas/avro/commerce/behavior/QuarantinedRecord.avsc"
 # 레지스트리 전송 형식의 머리말: 표시 바이트 하나와 스키마 번호 4바이트.
 WIRE_HEADER_BYTES = 5
@@ -102,6 +104,16 @@ class DlqMark:
     """격리 토픽에서 여기부터 읽는다는 표시(파티션별 오프셋). 이전 실행이 남긴 메시지를 건너뛴다."""
 
     offsets: Mapping[int, int] = field(default_factory=dict)
+    topic: str = DLQ_TOPIC
+
+
+def _quarantined(record: Any) -> Quarantined:
+    """격리 레코드 하나에서 비교에 쓰는 값."""
+    return Quarantined(
+        source=(record["source_topic"], record["source_partition"], record["source_offset"]),
+        reason=record["reason"],
+        job=record["job"],
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,32 +145,41 @@ class Stack:
         rate: float | None = None,
     ) -> RunningLoadgen:
         """loadgen 명령을 배경으로 띄운다. rate를 주면 초당 그 건수를 넘지 않게 보낸다."""
-        env = self.env
-        password = env[f"KAFKA_{kafka_user.upper()}_PASSWORD"]
-        command = ["uv", "run", "--quiet", "python", "-m", "tidelake_loadgen"]
-        command += ["--count", str(count), "--seed", str(seed)]
+        arguments = ["--count", str(count), "--seed", str(seed)]
         # 건수가 커도 발생 시각의 폭이 한도 안에 들게 간격을 줄인다(기본은 10ms).
-        command += ["--mean-interval-ms", str(min(10, MAX_SPAN_MS // (2 * count)))]
+        arguments += ["--mean-interval-ms", str(min(10, MAX_SPAN_MS // (2 * count)))]
         if ids_file is not None:
-            command += ["--ids-file", str(ids_file)]
+            arguments += ["--ids-file", str(ids_file)]
         if faults is not None:
-            command += faults.arguments()
+            arguments += faults.arguments()
         if rate is not None:
-            command += ["--rate", str(rate)]
-        process = subprocess.Popen(  # noqa: S603  # 테스트가 정한 고정 명령과 숫자 인자만 넘긴다
+            arguments += ["--rate", str(rate)]
+        return self.start_loadgen_command(arguments, kafka_user)
+
+    def loadgen_env(self, kafka_user: str = "loadgen") -> dict[str, str]:
+        """loadgen이 Kafka와 레지스트리에 붙는 환경변수. 레지스트리는 조회만 하는 계정이다."""
+        env = self.env
+        return {
+            **env,
+            "KAFKA_USER": kafka_user,
+            "KAFKA_PASSWORD": env[f"KAFKA_{kafka_user.upper()}_PASSWORD"],
+            "SCHEMA_REGISTRY_USER": "loadgen",
+            "SCHEMA_REGISTRY_PASSWORD": env["SCHEMA_REGISTRY_LOADGEN_PASSWORD"],
+            "SCHEMA_REGISTRY_CA_FILE": env["LOCAL_CA_FILE"],
+        }
+
+    def start_loadgen_command(
+        self, arguments: list[str], kafka_user: str = "loadgen"
+    ) -> RunningLoadgen:
+        """`python -m tidelake_loadgen <arguments>`를 배경으로 띄운다. 인자는 테스트가 정한다."""
+        command = ["uv", "run", "--quiet", "python", "-m", "tidelake_loadgen", *arguments]
+        process = subprocess.Popen(  # noqa: S603  # 테스트가 정한 고정 명령과 숫자·경로 인자만 넘긴다
             command,
             cwd=ROOT / "repos" / "loadgen",
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env={
-                **env,
-                "KAFKA_USER": kafka_user,
-                "KAFKA_PASSWORD": password,
-                "SCHEMA_REGISTRY_USER": "loadgen",
-                "SCHEMA_REGISTRY_PASSWORD": env["SCHEMA_REGISTRY_LOADGEN_PASSWORD"],
-                "SCHEMA_REGISTRY_CA_FILE": env["LOCAL_CA_FILE"],
-            },
+            env=self.loadgen_env(kafka_user),
         )
         return RunningLoadgen(process)
 
@@ -265,9 +286,10 @@ class Stack:
         finally:
             consumer.close()
 
-    def dlq_mark(self) -> DlqMark:
+    def dlq_mark(self, topic: str = DLQ_TOPIC) -> DlqMark:
         """지금 격리 토픽의 끝. 이 뒤에 들어온 것만 이번 실행의 격리다."""
-        return DlqMark({number: high for number, (_, high) in self.watermarks(DLQ_TOPIC).items()})
+        ends = {number: high for number, (_, high) in self.watermarks(topic).items()}
+        return DlqMark(ends, topic)
 
     def quarantined_since(
         self, mark: DlqMark, wanted: int, timeout_seconds: float
@@ -277,36 +299,53 @@ class Stack:
         고유한 것이 wanted건이 되거나 제한 시간이 되면 끝낸다. 격리 토픽은 적어도 한 번 전달이라
         같은 격리가 겹쳐 올 수 있다. 원본 위치와 잡 이름이 같으면 하나로 센다.
         """
+        deadline = time.monotonic() + timeout_seconds
+        return self._read_dlq(
+            mark, lambda found, _read: len(found) >= wanted or time.monotonic() >= deadline
+        )
+
+    def quarantined_all(self, topic: str, timeout_seconds: float) -> list[Quarantined]:
+        """격리 토픽에 지금 있는 메시지 전부. 파티션마다 끝 자리까지 읽으면 끝낸다.
+
+        [BRONZE-R12] CDC 토픽의 자리를 bronze와 격리로 나눠 대조할 때 쓴다.
+        """
+        marks = self.watermarks(topic)
+        start = DlqMark({number: low for number, (low, _) in marks.items()}, topic)
+        last = {number: high - 1 for number, (low, high) in marks.items() if high > low}
+        deadline = time.monotonic() + timeout_seconds
+
+        def done(_found: set[Quarantined], read: Mapping[int, int]) -> bool:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"{topic}을 {timeout_seconds}초 안에 끝까지 읽지 못했다")
+            return all(read.get(number, -1) >= offset for number, offset in last.items())
+
+        return self._read_dlq(start, done)
+
+    def _read_dlq(
+        self, mark: DlqMark, done: Callable[[set[Quarantined], Mapping[int, int]], bool]
+    ) -> list[Quarantined]:
+        """표시부터 읽어 done이 참이 될 때까지 모은다.
+
+        done은 모은 것과 파티션별로 마지막에 읽은 자리를 받는다.
+        """
         schema = fastavro.parse_schema(json.loads(DLQ_SCHEMA.read_text(encoding="utf-8")))
         consumer = self._dlq_consumer()
         found: set[Quarantined] = set()
+        read: dict[int, int] = {}
         try:
             consumer.assign(
-                [
-                    TopicPartition(DLQ_TOPIC, number, offset)
-                    for number, offset in mark.offsets.items()
-                ]
+                [TopicPartition(mark.topic, part, offset) for part, offset in mark.offsets.items()]
             )
-            deadline = time.monotonic() + timeout_seconds
-            while len(found) < wanted and time.monotonic() < deadline:
+            while not done(found, read):
                 message = consumer.poll(1.0)
                 value = None if message is None or message.error() else message.value()
-                if value is None:
+                if message is None or value is None:
                     continue
-                record: Any = fastavro.schemaless_reader(
-                    io.BytesIO(value[WIRE_HEADER_BYTES:]), schema
-                )
-                found.add(
-                    Quarantined(
-                        source=(
-                            record["source_topic"],
-                            record["source_partition"],
-                            record["source_offset"],
-                        ),
-                        reason=record["reason"],
-                        job=record["job"],
-                    )
-                )
+                partition, offset = message.partition(), message.offset()
+                if partition is not None and offset is not None:
+                    read[partition] = offset
+                record = fastavro.schemaless_reader(io.BytesIO(value[WIRE_HEADER_BYTES:]), schema)
+                found.add(_quarantined(record))
         finally:
             consumer.close()
         return sorted(found, key=lambda item: item.source)
