@@ -50,6 +50,6 @@ bronze에 쌓인 이벤트 가운데 믿고 집계할 수 있는 것만 Iceberg 
 
 ## 아직 없는 것
 
-- `LATE`와 `FUTURE_TIMESTAMP`를 보정해 silver에 다시 넣는 일: 7단계(`batch`). 그때까지 격리 토픽(보존 7일)과 bronze에만 있다.
-- 체크포인트 없이 처음부터 다시 시작한 경우의 복구(구간을 지우고 다시 적재): 7단계의 런북.
-- 격리된 `UNKNOWN_EVENT_TYPE` 이벤트를 잡을 올린 뒤 silver에 다시 넣는 일: 7단계(`batch`, 런북).
+- `LATE`와 `FUTURE_TIMESTAMP`를 보정해 silver에 다시 넣는 일: 격리 토픽(보존 7일)과 bronze에만 있다.
+- 체크포인트 없이 처음부터 다시 시작한 경우의 복구는 런북 [`batch-reprocess.md`](../runbooks/batch-reprocess.md)를 따른다([`BATCH.md`](BATCH.md)).
+- 격리된 `UNKNOWN_EVENT_TYPE` 이벤트를 잡을 올린 뒤 silver에 다시 넣는 일.

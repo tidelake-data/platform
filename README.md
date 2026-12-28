@@ -63,6 +63,8 @@ uv run pytest -m "e2e and backpressure" --no-cov e2e   # 역압 검증
 | 문서 | 내용 |
 | --- | --- |
 | [`docs/STATUS.md`](docs/STATUS.md) | 지금 단계와 다음 할 일 |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 전체 아키텍처 그림: 데이터 흐름과 운영 기반 |
+| [`docs/COMPONENTS.md`](docs/COMPONENTS.md) | 구성 요소별 역할과 공식 문서 주소 |
 | [`CONSTRAINTS.md`](CONSTRAINTS.md) | 품질 기준: 끌 수 없는 바닥층과 조절하는 절차층 |
 | [`docs/capabilities/`](docs/capabilities/) | 기능 영역별 현재 동작과 요구사항 |
 | [`docs/trace/`](docs/trace/) | 요구사항 → 테스트·구현 파일(생성물) |

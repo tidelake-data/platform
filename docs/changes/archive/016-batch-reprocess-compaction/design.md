@@ -79,6 +79,8 @@ status: 초안
 
 태스크는 `BashOperator` 하나이고 명령은 `submit.py`의 순수 함수가 만든다. 재시도는 재처리 0회(대조 실패는 다시 해도 같다), 유지 2회에 간격 60초다. 범위를 여러 날로 돌리는 것은 런북이 날짜마다 `airflow dags test`를 부르는 것으로 한다.
 
+시간표는 `CronDataIntervalTimetable("@daily", timezone="UTC")`를 명시한다. Airflow 3의 `schedule="@daily"`는 길이 0의 데이터 구간을 만들어 잡이 `end must be after start`로 거절하기 때문이다. 이 시간표에서 `airflow dags test <DAG> D`는 구간 [D-1, D)를 처리하므로, 2026-12-27의 데이터를 처리하려면 `2026-12-28`을 넘긴다.
+
 ## 자원
 
 - **계속 떠 있는 컨테이너는 늘지 않는다.** INFRA-R8의 합(메모리 22.0GiB, CPU 12.0코어)은 그대로다. `infra`에 더하는 것은 계정 하나의 선언이고, 카탈로그 설정 Job은 값이 바뀌어 한 번 다시 돈다(Job은 합계에 들지 않는다. `tests/static/manifests.py`의 `LONG_RUNNING`).

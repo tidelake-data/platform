@@ -8,11 +8,14 @@ from e2e.cdc import (
     Counts,
     SourceTable,
     by_key,
+    changes_command,
     difference,
     latest_query,
     parse_report,
     position_gap,
     positions_between,
+    quarantined_positions,
+    run_rows,
     source_table,
 )
 
@@ -151,3 +154,40 @@ def test_bronze_r13_latest_query_keeps_one_live_row_per_key() -> None:
     assert "recency = 1 AND op <> 'd'" in query
     assert "unix_micros(CAST(updated_at AS TIMESTAMP)) AS updated_at" in query
     assert "FROM lakehouse.bronze.cdc_products" in query
+
+
+def test_bronze_r12_quarantined_positions_close_the_gap() -> None:
+    """[BRONZE-R12] 격리한 자리는 bronze에 없어도 빠진 자리가 아니다."""
+    topic = frozenset({(0, 0), (0, 1), (1, 0)})
+
+    assert position_gap(topic, [(0, 0), (1, 0)], frozenset({(0, 1)})) == ""
+
+
+def test_bronze_r12_a_position_in_both_bronze_and_quarantine_is_a_gap() -> None:
+    """[BRONZE-R12] 격리한 레코드가 bronze에도 있으면 겹친 것이다(BRONZE-R10)."""
+    topic = frozenset({(0, 0), (0, 1)})
+
+    gap = position_gap(topic, [(0, 0), (0, 1)], frozenset({(0, 1)}))
+
+    assert "bronze와 격리에 다 있는 자리 1건 [(0, 1)]" in gap
+
+
+def test_bronze_r12_quarantined_positions_keep_only_the_topic() -> None:
+    """[BRONZE-R12] 격리 레코드의 원본 위치 가운데 그 토픽의 (파티션, 오프셋)만 고른다."""
+    sources = [("t.products", 0, 4), ("t.orders", 0, 4), ("t.products", 2, 7)]
+
+    assert quarantined_positions(sources, "t.products") == frozenset({(0, 4), (2, 7)})
+
+
+def test_run_rows_keeps_the_rows_of_one_run() -> None:
+    rows = by_key(PRODUCTS, [product("run-1-p-000001"), product("run-10-p-000001")])
+
+    assert run_rows(rows, "run-1") == {"run-1-p-000001": product("run-1-p-000001")}
+
+
+def test_changes_command_adds_rate_and_history_only_when_given(tmp_path: Path) -> None:
+    plain = changes_command(100, 7, "run-7")
+    paced = changes_command(100, 7, "run-7", rate=60, history=tmp_path / "h.jsonl")
+
+    assert plain[-6:] == ["--count", "100", "--seed", "7", "--id-prefix", "run-7"]
+    assert paced[-4:] == ["--rate", "60", "--history-file", str(tmp_path / "h.jsonl")]

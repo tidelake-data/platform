@@ -63,6 +63,15 @@ kubectl get applications -n argocd
 - 실패하면 번호를 올려 다시 실행한다. 같은 번호로는 다시 실행되지 않는다.
 - 잡 여럿을 함께 다시 띄우면 잡 파일(약 200MB씩)이 오브젝트 스토리지에 몰린다. `kubectl get pods -n storage`로 재시작이 없는지 보고, 있으면 한 잡씩 한다.
 
+## 4. 연산자 uid가 바뀐 이미지로 올린다
+
+연산자의 uid를 바꾸거나 지운 이미지는 마지막 상태에서 이어받지 못한다(`There is no operator for the state …`). 떠 있는 잡은 체크포인트를 하나만 두고 약 10초마다 갈아 치우므로 3번의 경로 지정을 바로 쓸 수 없다. 먼저 멈춰 체크포인트를 남긴다.
+
+1. `infra`의 `environments/local/<잡 이름>.values.yaml`에 `suspended: true`를 넣고 `images.yaml`의 커밋을 바꿔 머지한다. 잡이 `FINISHED`·`SUSPENDED`가 되면 3번의 1로 남은 체크포인트를 찾는다.
+2. `suspended: true`를 지우고 3번의 2처럼 `redeploy`를 넣어 머지한다.
+
+**쓴 기록(2026-12-28)**: `gold-behavior`를 `652a299`에서 `4938bfa`로 올렸다. 멈춘 뒤 `chk-804`가 남았고, `nonce: 1`을 머지한 뒤 2분 45초에 `RUNNING`이 됐다. 지정한 경로에서 시작하면 상태가 빈 옛 연산자는 건너뛴다.
+
 ## 하지 않는 것
 
 - `kubectl delete flinkdeployment`나 `kubectl patch`로 직접 고치지 않는다. 선언은 git으로만 바꾼다. FlinkDeployment를 지우면 고가용성 상태가 함께 지워져 잡이 빈 상태에서 시작한다.

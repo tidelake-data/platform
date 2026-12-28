@@ -12,7 +12,6 @@ e2e/results/cdc.json에 남긴다.
 
 import json
 import time
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import pytest
@@ -29,11 +28,13 @@ from e2e.cdc import (
     make_changes,
     position_gap,
     positions_between,
+    quarantined_positions,
+    settled,
     silver_rows,
     source_rows,
     source_table,
 )
-from e2e.stack import Stack
+from e2e.stack import CDC_DLQ_TOPIC, Stack
 
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
@@ -44,18 +45,10 @@ pytestmark = pytest.mark.e2e
 COUNT = 10_000
 # 커넥터의 전송, 잡의 체크포인트(10초), Iceberg 커밋이 차례로 지나야 한다.
 WAIT_SECONDS = 300
-POLL_SECONDS = 5
 SEEDED = 100
 RESULTS = ROOT / "e2e" / "results" / "cdc.json"
-
-
-def settled[T](read: Callable[[], T], done: Callable[[T], bool], deadline: float) -> T:
-    """조건이 맞거나 기한이 지날 때까지 다시 읽은 마지막 값. 판정은 호출한 쪽이 한다."""
-    found = read()
-    while not done(found) and time.monotonic() < deadline:
-        time.sleep(POLL_SECONDS)
-        found = read()
-    return found
+# 격리 토픽을 처음부터 끝까지 읽는 데 주는 시간.
+DLQ_READ_SECONDS = 120
 
 
 def test_silver_tables_match_the_source_tables(
@@ -103,12 +96,16 @@ def test_silver_tables_match_the_source_tables(
 def test_bronze_holds_every_record_of_the_topic(
     stack: Stack, spark: "SparkSession", source: str
 ) -> None:
-    """[BRONZE-R12] 토픽에 들어온 레코드와 bronze의 행은 건수와 (파티션, 오프셋)의 집합이 같다."""
+    """[BRONZE-R12] 토픽의 레코드 자리는 bronze의 행과 격리 레코드로 겹침 없이 나뉜다."""
     table = source_table(source)
     topic = positions_between(stack.watermarks(table.topic))
+    quarantined = quarantined_positions(
+        (item.source for item in stack.quarantined_all(CDC_DLQ_TOPIC, DLQ_READ_SECONDS)),
+        table.topic,
+    )
 
     gap = settled(
-        lambda: position_gap(topic, bronze_positions(spark, table)),
+        lambda: position_gap(topic, bronze_positions(spark, table), quarantined),
         lambda found: not found,
         time.monotonic() + WAIT_SECONDS,
     )

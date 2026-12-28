@@ -27,12 +27,15 @@ default-groups = ["dev", "e2e"]
 testpaths = ["tests", ".claude/hooks/tests"]
 # tests/가 e2e/의 순수 로직을 불러온다.
 pythonpath = ["."]
-# 띄워 둔 스택이 필요한 검증은 `-m e2e`로 따로 돌린다.
-addopts = "--cov=scripts --cov-branch --cov-report=term-missing --cov-fail-under=85 -m 'not e2e'"
+# 띄워 둔 스택이 필요한 검증은 `-m e2e`로 따로 돌린다. 클러스터를 새로 만들어야 하는 검증(snapshot)은
+# e2e를 붙이지 않아 `-m e2e`에도 들지 않는다.
+addopts = "--cov=scripts --cov-branch --cov-report=term-missing --cov-fail-under=85 -m 'not e2e and not snapshot'"
 markers = [
   "e2e: infra의 로컬 스택이 떠 있어야 하는 끝에서 끝 검증",
   "recovery: 보내는 도중에 잡의 Pod를 지우는 복구 검증(e2e와 같이 붙는다. 평소에는 `e2e and not recovery`)",
   "backpressure: 과부하와 하류 정지를 만드는 역압 검증(e2e와 같이 붙는다. 평소에는 뺀다)",
+  "batch: batch 잡으로 테이블을 교체·컴팩션하는 검증(e2e와 같이 붙는다. 평소에는 뺀다)",
+  "snapshot: 커넥터를 멈춘 새 클러스터가 필요한 초기 스냅숏 검증(e2e를 붙이지 않는다. `-m snapshot`으로만 돈다)",
 ]
 
 [tool.mypy]

@@ -54,7 +54,7 @@ created: 2026-12-27
 - BATCH-R14: 이벤트 3만 건을 초당 250건으로 보내고 원천 테이블에 변경을 만드는 동안 `maintain_tables` DAG를 오늘 파티션까지 포함해 실행한다. 대조는 BRONZE-R7, SILVER-R10, GOLD-R14, CDC-R10과 같다.
 - BATCH-R15: 실행 전후에 지표로 읽은 잡별 재시작 횟수가 같다.
 - BATCH-R16: 행을 더한 뒤 그 전 스냅숏으로 되돌리면 더한 행이 없다.
-- BATCH-R17: DAG 셋이 오류 없이 적재되고 순환이 없다. 실행 날짜 2026-12-27의 태스크 명령에 `--start 2026-12-27 --end 2026-12-28`이 있다. 실제 클러스터에서 `airflow dags test`가 성공으로 끝난다.
+- BATCH-R17: DAG 셋이 오류 없이 적재되고 순환이 없다. `airflow dags test <DAG> 2026-12-28`의 태스크 명령에 `--start 2026-12-27 --end 2026-12-28`이 있다. 실제 클러스터에서 `airflow dags test`가 성공으로 끝난다.
 - BATCH-R18: 평문이나 틀린 자격 증명의 접속이 거부된다. `batch` 계정으로 테이블 생성·삭제와 `flink-state` 버킷 읽기가 거부되고, `lakehouse`의 읽기·쓰기는 된다.
 
 ## 범위 밖

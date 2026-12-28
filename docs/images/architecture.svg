@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1250 660" width="1250" height="660" role="img" aria-label="Tidelake 전체 아키텍처: 부하 생성기가 만든 행동 이벤트와 원천 DB의 변경이 Kafka에 모이고, Flink 잡 넷이 bronze, silver, gold 세 단계로 다듬어 Iceberg와 ClickHouse에 저장한다. 아래에는 배포와 감시를 맡는 운영 기반이 있다.">
+  <title>Tidelake 전체 아키텍처</title>
+  <style>
+    text { font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Helvetica Neue", Arial, sans-serif; }
+    .bg { fill: #ffffff; }
+    .zone { fill: #e8eeed; stroke: #c3cdcf; }
+    .box { fill: #ffffff; stroke: #16242b; stroke-width: 1.2; }
+    .pending { stroke: #b3540a; stroke-dasharray: 5 4; }
+    .t { fill: #16242b; font-size: 13px; font-weight: 600; }
+    .s { fill: #5a6a70; font-size: 11.5px; }
+    .col { fill: #5a6a70; font-size: 12px; font-weight: 600; }
+    .zt { fill: #5a6a70; font-size: 12px; font-weight: 600; }
+    .al { fill: #0d6e7a; font-size: 11px; }
+    .arrow { stroke: #0d6e7a; stroke-width: 1.6; fill: none; }
+    .parrow { stroke: #b3540a; stroke-width: 1.6; stroke-dasharray: 5 4; fill: none; }
+    .head { fill: #0d6e7a; }
+    .phead { fill: #b3540a; }
+    .mono { font-family: "SF Mono", Menlo, Consolas, monospace; }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker>
+    <marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="phead"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1250" height="660"/>
+
+  <!-- 열 제목 -->
+  <text class="col" x="20" y="38">① 데이터 만들기</text>
+  <text class="col" x="250" y="38">② 받아 두기</text>
+  <text class="col" x="540" y="38">③ 다듬기</text>
+  <text class="col" x="830" y="38">④ 저장하기</text>
+  <text class="col" x="1100" y="38">⑤ 쓰기</text>
+
+  <!-- ① loadgen -->
+  <rect class="box" x="20" y="92" width="180" height="56" rx="6"/>
+  <text class="t mono" x="34" y="116">loadgen</text>
+  <text class="s" x="34" y="134">행동 이벤트를 만들어 보냄</text>
+  <rect class="box" x="20" y="337" width="180" height="56" rx="6"/>
+  <text class="t mono" x="34" y="361">loadgen</text>
+  <text class="s" x="34" y="379">주문·회원·상품을 바꿈</text>
+
+  <!-- ② Kafka -->
+  <rect class="zone" x="250" y="56" width="230" height="244" rx="8"/>
+  <text class="zt" x="264" y="80">Kafka (메시지 보관함)</text>
+  <rect class="box" x="265" y="100" width="200" height="40" rx="6"/>
+  <text class="t" x="279" y="125">행동 이벤트 토픽</text>
+  <rect class="box" x="265" y="152" width="200" height="40" rx="6"/>
+  <text class="t" x="279" y="177">격리 토픽 (불량 보관)</text>
+  <rect class="box" x="265" y="204" width="200" height="40" rx="6"/>
+  <text class="t" x="279" y="229">변경(CDC) 토픽 셋</text>
+  <rect class="box" x="265" y="256" width="130" height="32" rx="6"/>
+  <text class="s" x="277" y="276">스키마 레지스트리</text>
+
+  <!-- 원천 DB, Debezium -->
+  <rect class="box" x="250" y="337" width="105" height="56" rx="6"/>
+  <text class="t" x="262" y="361">원천 DB</text>
+  <text class="s" x="262" y="379">PostgreSQL</text>
+  <rect class="box" x="375" y="337" width="105" height="56" rx="6"/>
+  <text class="t" x="387" y="361">Debezium</text>
+  <text class="s" x="387" y="379">변경 수집기</text>
+
+  <!-- ③ Flink -->
+  <rect class="zone" x="540" y="56" width="220" height="300" rx="8"/>
+  <text class="zt" x="554" y="80">Flink 잡 넷 (실시간 처리)</text>
+  <rect class="box" x="555" y="100" width="190" height="44" rx="6"/>
+  <text class="t mono" x="567" y="119">bronze-behavior</text>
+  <text class="s" x="567" y="135">받은 그대로 적재</text>
+  <rect class="box" x="555" y="160" width="190" height="44" rx="6"/>
+  <text class="t mono" x="567" y="179">silver-behavior</text>
+  <text class="s" x="567" y="195">검사 · 중복 제거</text>
+  <rect class="box" x="555" y="220" width="190" height="44" rx="6"/>
+  <text class="t mono" x="567" y="239">gold-behavior</text>
+  <text class="s" x="567" y="255">1분 단위 지표 집계</text>
+  <rect class="box" x="555" y="290" width="190" height="44" rx="6"/>
+  <text class="t mono" x="567" y="309">cdc-tables</text>
+  <text class="s" x="567" y="325">변경 기록 → 최신 상태</text>
+
+  <!-- ④ 저장 -->
+  <rect class="zone" x="830" y="56" width="230" height="244" rx="8"/>
+  <text class="zt" x="844" y="80">Iceberg 테이블 (파일 저장)</text>
+  <rect class="box" x="845" y="100" width="200" height="40" rx="6"/>
+  <text class="t" x="859" y="125">bronze · 원본</text>
+  <rect class="box" x="845" y="152" width="200" height="40" rx="6"/>
+  <text class="t" x="859" y="177">silver · 정제본</text>
+  <rect class="box" x="845" y="204" width="200" height="40" rx="6"/>
+  <text class="t" x="859" y="229">gold · 지표</text>
+  <text class="s" x="845" y="268">목록: Polaris 카탈로그</text>
+  <text class="s" x="845" y="285">파일: SeaweedFS (S3 호환)</text>
+  <rect class="box" x="830" y="337" width="230" height="56" rx="6"/>
+  <text class="t" x="844" y="361">ClickHouse</text>
+  <text class="s" x="844" y="379">gold 지표를 바로 조회하는 DB</text>
+
+  <!-- ⑤ 쓰기 -->
+  <rect class="box" x="1100" y="92" width="135" height="56" rx="6"/>
+  <text class="t" x="1112" y="116">e2e 검증</text>
+  <text class="s" x="1112" y="134">보낸 것과 대조</text>
+  <rect class="box pending" x="1100" y="188" width="135" height="64" rx="6"/>
+  <text class="t mono" x="1112" y="212">batch</text>
+  <text class="s" x="1112" y="229">Spark · Airflow</text>
+  <text class="s" x="1112" y="244">재처리 · 파일 정리</text>
+  <rect class="box pending" x="1100" y="337" width="135" height="56" rx="6"/>
+  <text class="t" x="1112" y="361">운영 API · 화면</text>
+  <text class="s" x="1112" y="379">9단계 예정</text>
+
+  <!-- 흐름 화살표 -->
+  <line class="arrow" x1="200" y1="120" x2="263" y2="120" marker-end="url(#ah)"/>
+  <text class="al" x="210" y="112">전송</text>
+  <line class="arrow" x1="200" y1="365" x2="248" y2="365" marker-end="url(#ah)"/>
+  <text class="al" x="208" y="357">SQL</text>
+  <line class="arrow" x1="355" y1="365" x2="373" y2="365" marker-end="url(#ah)"/>
+  <line class="arrow" x1="427" y1="337" x2="427" y2="246" marker-end="url(#ah)"/>
+  <text class="al" x="435" y="322">변경 기록</text>
+
+  <line class="arrow" x1="465" y1="120" x2="553" y2="120" marker-end="url(#ah)"/>
+  <text class="al" x="492" y="112">읽기</text>
+  <line class="arrow" x1="540" y1="172" x2="467" y2="172" marker-end="url(#ah)"/>
+  <text class="al" x="490" y="164">불량</text>
+  <line class="arrow" x1="465" y1="226" x2="553" y2="306" marker-end="url(#ah)"/>
+  <text class="al" x="488" y="290">읽기</text>
+
+  <line class="arrow" x1="745" y1="115" x2="843" y2="115" marker-end="url(#ah)"/>
+  <text class="al" x="780" y="107">쓰기</text>
+  <line class="arrow" x1="845" y1="132" x2="747" y2="172" marker-end="url(#ah)"/>
+  <line class="arrow" x1="745" y1="188" x2="843" y2="176" marker-end="url(#ah)"/>
+  <line class="arrow" x1="845" y1="186" x2="747" y2="232" marker-end="url(#ah)"/>
+  <line class="arrow" x1="745" y1="246" x2="843" y2="228" marker-end="url(#ah)"/>
+  <line class="arrow" x1="745" y1="258" x2="832" y2="340" marker-end="url(#ah)"/>
+  <line class="arrow" x1="745" y1="306" x2="828" y2="290" marker-end="url(#ah)"/>
+
+  <line class="arrow" x1="1060" y1="120" x2="1098" y2="120" marker-end="url(#ah)"/>
+  <line class="parrow" x1="1098" y1="220" x2="1062" y2="220" marker-start="url(#ahp)" marker-end="url(#ahp)"/>
+  <line class="parrow" x1="1060" y1="365" x2="1098" y2="365" marker-end="url(#ahp)"/>
+
+  <!-- 운영 기반 -->
+  <rect class="zone" x="20" y="430" width="1215" height="150" rx="8"/>
+  <text class="zt" x="34" y="456">운영 기반 · ②~④는 로컬 Kubernetes 클러스터(kind) 한 대 안에서 돈다</text>
+  <rect class="box" x="35" y="474" width="220" height="60" rx="6"/>
+  <text class="t mono" x="49" y="499">infra (git 레포)</text>
+  <text class="s" x="49" y="517">무엇을 띄울지 적은 선언</text>
+  <rect class="box" x="315" y="474" width="200" height="60" rx="6"/>
+  <text class="t" x="329" y="499">Argo CD</text>
+  <text class="s" x="329" y="517">선언대로 클러스터에 배포</text>
+  <rect class="box" x="555" y="474" width="200" height="60" rx="6"/>
+  <text class="t" x="569" y="499">Harbor</text>
+  <text class="s" x="569" y="517">Flink 잡 이미지 저장소</text>
+  <rect class="box" x="795" y="474" width="200" height="60" rx="6"/>
+  <text class="t" x="809" y="499">Prometheus · Grafana</text>
+  <text class="s" x="809" y="517">지표 수집 · 경보 · 대시보드</text>
+  <rect class="box" x="1035" y="474" width="185" height="60" rx="6"/>
+  <text class="t mono" x="1049" y="499">contracts</text>
+  <text class="s" x="1049" y="517">데이터 형식의 약속</text>
+  <line class="arrow" x1="255" y1="504" x2="313" y2="504" marker-end="url(#ah)"/>
+  <text class="al" x="264" y="496">따라감</text>
+  <text class="s" x="35" y="562">infra에 머지하면 Argo CD가 약 3분 안에 반영한다. loadgen · streaming · infra · batch는 contracts의 같은 버전을 따른다.</text>
+
+  <!-- 범례 -->
+  <line class="arrow" x1="20" y1="620" x2="60" y2="620" marker-end="url(#ah)"/>
+  <text class="s" x="70" y="624">데이터가 흐르는 방향</text>
+  <rect class="box" x="240" y="610" width="40" height="20" rx="4"/>
+  <text class="s" x="290" y="624">지금 동작하는 구성 요소</text>
+  <rect class="box pending" x="470" y="610" width="40" height="20" rx="4"/>
+  <text class="s" x="520" y="624">구현 중이거나 예정</text>
+</svg>

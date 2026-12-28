@@ -1,7 +1,7 @@
 # GOLD: 지표 집계
 
 silver의 이벤트를 화면이 바로 읽을 지표로 집계하는 스트리밍 잡이다.
-집계 테이블 셋을 Iceberg `gold`에 만들고 같은 행을 ClickHouse에 사본으로 둔다. 어긋나면 Iceberg가 맞는 값이다(ADR-0009).
+집계 테이블 셋을 Iceberg `gold`에 만들고 같은 행을 ClickHouse에 사본으로 둔다. 어긋나면 Iceberg가 맞는 값이다(ADR-0009). 넷째 테이블은 [`ENRICH.md`](ENRICH.md)에 있다.
 
 - 관련 레포: `contracts`, `streaming`, `infra`, 메인(`e2e/`)
 - 추적 색인: [`docs/trace/GOLD.md`](../trace/GOLD.md)
@@ -29,7 +29,7 @@ silver의 이벤트를 화면이 바로 읽을 지표로 집계하는 스트리�
 
 ## 현재 동작
 
-- **잡**: `repos/streaming/jobs/gold-behavior`. Iceberg의 Flink source로 silver를 처음부터 읽고 새 스냅숏을 이어 읽는다(확인 주기 기본 5초). 세 갈래로 집계해 같은 행을 Iceberg와 ClickHouse로 보낸다. 두 저장소의 테이블이 없으면 계약의 스키마로 만든다.
+- **잡**: `repos/streaming/jobs/gold-behavior`. Iceberg의 Flink source로 silver를 처음부터 읽고 새 스냅숏을 이어 읽는다. 세 갈래로 집계해 같은 행을 Iceberg와 ClickHouse로 보낸다. 두 저장소의 테이블이 없으면 계약의 스키마로 만든다.
 - **테이블**: 이름, 스키마, 키는 `repos/contracts/tables.toml`에 있다. 시각은 UTC이고 구간은 발생 시각(`occurred_at`)을 1분으로 자른 것이다.
 
 | 테이블 | 키 | 값 |
@@ -39,8 +39,8 @@ silver의 이벤트를 화면이 바로 읽을 지표로 집계하는 스트리�
 | `gold.session_funnel` | `session_id` | `event_count`, 첫·마지막 발생 시각, 조회·클릭·담기의 첫 발생 시각(없으면 null) |
 
 - **`UNKNOWN`**: silver가 `event_type`의 `UNKNOWN`을 격리하므로(SILVER-R11) 새로 들어오지 않는다. 그 전에 들어간 것은 건수 테이블과 세션의 이벤트 수에 세고, `product_id`가 있으면 상품 테이블의 `event_count`에도 센다(종류별 건수에는 넣지 않는다).
-- **구간 집계는 두 단계다**: 1차는 키에 분산 번호(`event_id`에서 만든다. 기본은 병렬도의 4배 개)를 붙여 묶고 1초마다 부분 합을 낸다. 2차는 원래 키로 부분 합을 더한다. 한 상품에 몰린 이벤트가 병렬 작업에 고르게 나뉜다(R9).
-- **값을 내는 때**: 값이 바뀐 키의 최신 값을 내보내기 주기(기본 5초)마다 하나씩 낸다. 워터마크를 기다리지 않아 진행 중인 구간의 값도 보인다.
+- **구간 집계는 두 단계다**: 1차는 키에 분산 번호(`event_id`에서 만든다. 병렬도의 4배)를 붙여 묶고 1초마다 부분 합을 낸다. 2차는 원래 키로 부분 합을 더한다. 한 상품에 몰린 이벤트가 병렬 작업에 고르게 나뉜다(R9).
+- **값을 내는 때**: 값이 바뀐 키의 최신 값을 내보내기 주기마다 하나씩 낸다. 워터마크를 기다리지 않아 진행 중인 구간의 값도 보인다.
 - **값은 순서와 무관하다**: 더하기와 최솟값·최댓값만 쓴다.
 - **상태를 지우는 때**: 워터마크는 도착 시각(`kafka_timestamp`)에서 만들고 상태를 지우는 데만 쓴다.
 
@@ -54,11 +54,12 @@ silver의 이벤트를 화면이 바로 읽을 지표로 집계하는 스트리�
 - **Iceberg 쓰기**: 키를 식별자 필드로 두고 고쳐 쓴다(upsert, 쓰는 병렬도 1). 구간 테이블은 `window_start`의 일 단위로 나누고 세션 테이블은 나누지 않는다.
 - **ClickHouse 쓰기**: 공식 Flink 커넥터 0.3.0의 비동기 sink이고 전달은 적어도 한 번이다. 엔진은 `ReplacingMergeTree(event_count)`, 정렬 키는 테이블의 키다. 같은 행이나 덜 반영한 행이 다시 가도 많이 반영한 행이 남는다. 조회는 `FINAL`로 한다.
 - **지연**: silver에 보인 뒤 새 스냅숏 확인(5초)과 내보내기 주기(5초), Iceberg gold는 커밋(최대 10초)이 더해진다.
+- **uid**: 연산자의 uid를 바꾸면 last-state 배포가 실패해 `redeploy`로 올린다.
 - **설정**: 기간과 주기는 환경변수로 바꾼다(`repos/streaming/.env.example`). 허용 기간은 silver의 판정 기간과 같게 둔다.
 - **검사 시점**: 집계 규칙은 단위 테스트, 연산자는 테스트 하네스, 잡 전체·쏠림·복구는 미니 클러스터와 로컬 Iceberg 테이블로 매 PR에서 본다(R1~R10, R13). 이때 ClickHouse 자리에는 받은 행을 모으는 sink를 쓴다.
-  실제 클러스터의 R11, R12는 메인의 `e2e/test_gold_pipeline.py`가 본다(손으로 실행한다). Pod를 지우는 R14는 `e2e/test_recovery.py`, 과부하와 ClickHouse 정지(R15, R16)는 `e2e/test_backpressure.py`가 본다([`BRONZE.md`](BRONZE.md)). Iceberg gold는 Spark로 읽는다(PyIceberg 0.12.0은 동등 삭제가 있는 테이블을 읽지 못한다).
+  실제 클러스터의 R11, R12는 메인의 `e2e/test_gold_pipeline.py`가 본다. Pod를 지우는 R14는 `e2e/test_recovery.py`, 과부하와 ClickHouse 정지(R15, R16)는 `e2e/test_backpressure.py`가 본다(`BRONZE.md`). Iceberg gold는 Spark로 읽는다(PyIceberg 0.12.0은 동등 삭제가 있는 테이블을 읽지 못한다).
 
 ## 아직 없는 것
 
 - 전환율: 조회할 때 `gold.session_funnel`에서 계산한다.
-- 상품 정보를 붙인 지표: 6단계. gold의 과거 구간 다시 만들기와 컴팩션: 7단계. 화면과 조회 API: 9단계.
+- 구간 재처리와 컴팩션은 [`BATCH.md`](BATCH.md)에 있다. 화면과 조회 API: 9단계.

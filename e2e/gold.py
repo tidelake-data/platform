@@ -32,6 +32,8 @@ CATALOG = "lakehouse"
 TRUSTSTORE_PASSWORD = "changeit"  # noqa: S105  # JDK 신뢰 저장소의 공개된 기본값이다. 비밀이 아니다
 # ClickHouse가 없는 테이블을 물으면 돌려주는 오류 코드(UNKNOWN_TABLE).
 UNKNOWN_TABLE = "60"
+# 계약이 버전 컬럼을 적지 않은 테이블의 버전(ADR-0009).
+DEFAULT_VERSION = "event_count"
 
 Row = dict[str, int | str | None]
 Key = tuple[int | str | None, ...]
@@ -50,22 +52,31 @@ class GoldTable:
         return tuple(row[column] for column in self.key)
 
 
-def gold_tables(contracts: Path = CONTRACTS) -> tuple[GoldTable, ...]:
-    """계약의 테이블 정의와 스키마에서 테이블 이름, 키, 컬럼, 시각 컬럼을 읽는다."""
+def contract_tables(contracts: Path = CONTRACTS) -> tuple[tuple[GoldTable, str], ...]:
+    """계약의 모든 gold 테이블과 그 버전 컬럼(적지 않았으면 `event_count`, spec 014)."""
     declared = tomllib.loads((contracts / "tables.toml").read_text(encoding="utf-8"))["tables"]
     tables = []
     for name, table in declared.items():
         schema = json.loads((contracts / table["schema"]).read_text(encoding="utf-8"))
         fields = schema["fields"]
-        tables.append(
-            GoldTable(
-                name=name,
-                key=tuple(table["key"]),
-                columns=tuple(field["name"] for field in fields),
-                times=frozenset(field["name"] for field in fields if _is_time(field["type"])),
-            )
+        gold = GoldTable(
+            name=name,
+            key=tuple(table["key"]),
+            columns=tuple(field["name"] for field in fields),
+            times=frozenset(field["name"] for field in fields if _is_time(field["type"])),
         )
+        tables.append((gold, str(table.get("version", DEFAULT_VERSION))))
     return tuple(tables)
+
+
+def gold_tables(contracts: Path = CONTRACTS) -> tuple[GoldTable, ...]:
+    """버전 컬럼이 `event_count`인 gold 테이블. 계약의 테이블 정의와 스키마에서 읽는다.
+
+    이 테이블들은 건수가 늘기만 해서 앞선 값에 이번 몫을 더하는 합치기(merged)가 맞다.
+    건수가 줄 수 있는 테이블(버전이 `emitted_at`)은 e2e/enrich.py가 따로 대조한다.
+    """
+    declared = contract_tables(contracts)
+    return tuple(table for table, version in declared if version == DEFAULT_VERSION)
 
 
 def _is_time(avro_type: Any) -> bool:

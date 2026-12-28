@@ -31,6 +31,7 @@
 | 진행 중인 변경의 spec, design | `docs/changes/NNN-<slug>/` (한 레포 안의 변경도 여기에 둔다) |
 | 진행 중인 변경의 tasks | 작업하는 레포의 `docs/changes/NNN-<slug>/tasks.md` (끝나면 삭제) |
 | 끝난 변경의 spec, design | `docs/changes/archive/` (평소에는 읽지 않는다) |
+| 전체 아키텍처 그림(데이터 흐름, 운영 기반) | `docs/ARCHITECTURE.md` |
 | 아키텍처 결정 | `docs/adr/` |
 | 목표, 단계, 다룰 문제 | `docs/ROADMAP.md` |
 | 품질 기준과 예외 규칙 | `CONSTRAINTS.md` |
