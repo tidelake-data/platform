@@ -127,10 +127,3 @@ def test_gold_tables_leaves_out_tables_whose_version_is_not_event_count(tmp_path
     found = gold_tables(_contract_with_two_tables(tmp_path))
 
     assert [table.name for table in found] == ["gold.counts"]
-
-
-def test_gold_tables_of_the_real_contract_leave_out_category_activity() -> None:
-    names = {table.name for table in gold_tables()}
-
-    assert "gold.category_activity_1m" not in names
-    assert "gold.behavior_counts_1m" in names

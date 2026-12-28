@@ -68,9 +68,30 @@ def activity(window: int, category: str, events: int, orders: int = 0) -> dict[s
     }
 
 
-def test_category_table_comes_from_the_contract_without_the_version_column() -> None:
+def test_category_table_comes_from_the_contract_without_the_version_column(
+    tmp_path: Path,
+) -> None:
     """버전 컬럼 emitted_at은 내보낸 처리 시각이라 비교할 컬럼에서 뺀다."""
-    table = category_table()
+    # 하위 레포는 CI의 단위 테스트 단계에 없다. 같은 형식의 계약을 임시 폴더에 둔다.
+    time = {"type": "long", "logicalType": "timestamp-millis"}
+    schema = {
+        "type": "record",
+        "name": "CategoryActivity1m",
+        "fields": [
+            {"name": "window_start", "type": time},
+            {"name": "category", "type": "string"},
+            {"name": "event_count", "type": "long"},
+            {"name": "emitted_at", "type": time},
+        ],
+    }
+    (tmp_path / "CategoryActivity1m.avsc").write_text(json.dumps(schema), encoding="utf-8")
+    (tmp_path / "tables.toml").write_text(
+        '[tables."gold.category_activity_1m"]\nschema = "CategoryActivity1m.avsc"\n'
+        'key = ["window_start", "category"]\nversion = "emitted_at"\n',
+        encoding="utf-8",
+    )
+
+    table = category_table(tmp_path)
 
     assert table.key == ("window_start", "category")
     assert "emitted_at" not in table.columns
